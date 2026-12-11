@@ -1,0 +1,580 @@
+name: Construir Android APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Compilar APK Nativo (Bluetooth ESC/POS + En Linea)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar codigo fuente
+        uses: actions/checkout@v4
+
+      - name: Configurar Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Configurar Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar Android SDK 34 y build-tools 34.0.0
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Instalar dependencias del proyecto y compilar web
+        run: |
+          npm install
+          npm run build
+
+      - name: Instalar Capacitor 6 solo en CI
+        run: |
+          npm install --no-save @capacitor/core@^6 @capacitor/cli@^6 @capacitor/android@^6
+
+      - name: Convertir capacitor.config.ts a capacitor.config.json
+        run: |
+          npx tsx -e "import config from './capacitor.config.ts'; import fs from 'node:fs'; fs.writeFileSync('capacitor.config.json', JSON.stringify(config, null, 2));"
+          rm -f capacitor.config.ts
+          cat capacitor.config.json
+
+      - name: Inicializar y sincronizar plataforma Android
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Forzar compileSdk 34, targetSdk 34 y buildToolsVersion 34.0.0
+        run: |
+          node -e '
+            const fs = require("node:fs");
+
+            const varsPath = "android/variables.gradle";
+            let vars = fs.readFileSync(varsPath, "utf8");
+            vars = vars
+              .replace(/minSdkVersion\s*=\s*\d+/g, "minSdkVersion = 23")
+              .replace(/compileSdkVersion\s*=\s*\d+/g, "compileSdkVersion = 34")
+              .replace(/targetSdkVersion\s*=\s*\d+/g, "targetSdkVersion = 34");
+            fs.writeFileSync(varsPath, vars, "utf8");
+
+            const appGradlePath = "android/app/build.gradle";
+            let gradle = fs.readFileSync(appGradlePath, "utf8");
+            gradle = gradle.replace(/compileSdk\s+rootProject\.ext\.compileSdkVersion/g, "compileSdk 34");
+            gradle = gradle.replace(/compileSdkVersion\s+rootProject\.ext\.compileSdkVersion/g, "compileSdk 34");
+            gradle = gradle.replace(/targetSdkVersion\s+rootProject\.ext\.targetSdkVersion/g, "targetSdkVersion 34");
+            gradle = gradle.replace(/targetSdk\s+rootProject\.ext\.targetSdkVersion/g, "targetSdk 34");
+            if (!gradle.includes("buildToolsVersion")) {
+              gradle = gradle.replace(/android\s*\{/, "android {\n    buildToolsVersion \"34.0.0\"");
+            } else {
+              gradle = gradle.replace(/buildToolsVersion\s+["\x27][^"\x27]+["\x27]/g, "buildToolsVersion \"34.0.0\"");
+            }
+            fs.writeFileSync(appGradlePath, gradle, "utf8");
+          '
+
+      - name: Configurar permisos de Internet, Camara y Bluetooth Classic (Android 12+) en AndroidManifest.xml
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(manifestPath, "utf8");
+
+            const permissions = [
+              "<uses-permission android:name=\"android.permission.INTERNET\" />",
+              "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\" />",
+              "<uses-permission android:name=\"android.permission.CAMERA\" />",
+              "<uses-permission android:name=\"android.permission.BLUETOOTH\" android:maxSdkVersion=\"30\" />",
+              "<uses-permission android:name=\"android.permission.BLUETOOTH_ADMIN\" android:maxSdkVersion=\"30\" />",
+              "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" android:maxSdkVersion=\"30\" />",
+              "<uses-permission android:name=\"android.permission.BLUETOOTH_SCAN\" android:usesPermissionFlags=\"neverForLocation\" />",
+              "<uses-permission android:name=\"android.permission.BLUETOOTH_CONNECT\" />",
+              "<uses-feature android:name=\"android.hardware.bluetooth\" android:required=\"false\" />"
+            ];
+
+            for (const perm of permissions) {
+              const nameMatch = perm.match(/android:name="([^"]+)"/);
+              const permName = nameMatch ? nameMatch[1] : "";
+              if (permName && !xml.includes(`android:name="${permName}"`)) {
+                xml = xml.replace("<application", `    ${perm}\n\n    <application`);
+              }
+            }
+
+            if (!xml.includes("android:usesCleartextTraffic")) {
+              xml = xml.replace("<application", "<application\n        android:usesCleartextTraffic=\"true\"");
+            }
+
+            fs.writeFileSync(manifestPath, xml, "utf8");
+          '
+
+      - name: Inyectar motor Bluetooth Classic nativo en MainActivity.java
+        run: |
+          mkdir -p android/app/src/main/java/com/laestacion67/pos
+          cat << 'EOF' > android/app/src/main/java/com/laestacion67/pos/MainActivity.java
+          package com.laestacion67.pos;
+
+          import android.Manifest;
+          import android.annotation.SuppressLint;
+          import android.bluetooth.BluetoothAdapter;
+          import android.bluetooth.BluetoothDevice;
+          import android.bluetooth.BluetoothManager;
+          import android.bluetooth.BluetoothSocket;
+          import android.content.Context;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+
+          import androidx.annotation.NonNull;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+
+          import com.getcapacitor.BridgeActivity;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          import java.io.IOException;
+          import java.io.OutputStream;
+          import java.lang.reflect.Method;
+          import java.util.Set;
+          import java.util.UUID;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+
+          public class MainActivity extends BridgeActivity {
+              private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+              private static final int BT_PERMISSION_REQUEST_CODE = 6701;
+              private static final int CHUNK_SIZE = 512;
+
+              private final ExecutorService btExecutor = Executors.newSingleThreadExecutor();
+              private final Object socketLock = new Object();
+
+              private BluetoothSocket activeSocket = null;
+              private OutputStream activeOutputStream = null;
+              private String connectedAddress = "";
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      WebView webView = getBridge().getWebView();
+                      WebSettings settings = webView.getSettings();
+                      settings.setJavaScriptEnabled(true);
+                      settings.setDomStorageEnabled(true);
+                      settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+                      }
+
+                      webView.addJavascriptInterface(new AndroidPrinterBridge(), "AndroidPrinter");
+                      webView.addJavascriptInterface(new NativeBluetoothPermissionsBridge(), "NativeBluetoothPermissions");
+                  }
+              }
+
+              @Override
+              public void onDestroy() {
+                  closeActiveSocket();
+                  btExecutor.shutdownNow();
+                  super.onDestroy();
+              }
+
+              private BluetoothAdapter getBluetoothAdapterSafe() {
+                  try {
+                      BluetoothManager manager = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+                      if (manager != null && manager.getAdapter() != null) {
+                          return manager.getAdapter();
+                      }
+                      return BluetoothAdapter.getDefaultAdapter();
+                  } catch (Exception e) {
+                      return null;
+                  }
+              }
+
+              private boolean hasRequiredBluetoothPermissions() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                      boolean scanGranted = ContextCompat.checkSelfPermission(
+                              this, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED;
+                      boolean connectGranted = ContextCompat.checkSelfPermission(
+                              this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+                      return scanGranted && connectGranted;
+                  } else {
+                      return ContextCompat.checkSelfPermission(
+                              this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                  }
+              }
+
+              private void requestRequiredBluetoothPermissions() {
+                  if (hasRequiredBluetoothPermissions()) {
+                      dispatchPermissionEvent(true);
+                      return;
+                  }
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                      ActivityCompat.requestPermissions(
+                              this,
+                              new String[] {
+                                      Manifest.permission.BLUETOOTH_SCAN,
+                                      Manifest.permission.BLUETOOTH_CONNECT
+                              },
+                              BT_PERMISSION_REQUEST_CODE
+                      );
+                  } else {
+                      ActivityCompat.requestPermissions(
+                              this,
+                              new String[] {
+                                      Manifest.permission.ACCESS_FINE_LOCATION
+                              },
+                              BT_PERMISSION_REQUEST_CODE
+                      );
+                  }
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+                  if (requestCode == BT_PERMISSION_REQUEST_CODE) {
+                      boolean granted = grantResults.length > 0;
+                      for (int res : grantResults) {
+                          if (res != PackageManager.PERMISSION_GRANTED) {
+                              granted = false;
+                              break;
+                          }
+                      }
+                      dispatchPermissionEvent(granted || hasRequiredBluetoothPermissions());
+                  }
+              }
+
+              private void dispatchCustomEvent(final String eventName, final JSONObject detail) {
+                  runOnUiThread(() -> {
+                      if (getBridge() == null || getBridge().getWebView() == null) {
+                          return;
+                      }
+                      String js = "window.dispatchEvent(new CustomEvent(" +
+                              JSONObject.quote(eventName) +
+                              ", { detail: " + detail.toString() + " }));";
+                      getBridge().getWebView().evaluateJavascript(js, null);
+                  });
+              }
+
+              private void dispatchPermissionEvent(boolean granted) {
+                  try {
+                      JSONObject detail = new JSONObject();
+                      detail.put("granted", granted);
+                      dispatchCustomEvent("native-bt-permissions-result", detail);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void dispatchPrinterEvent(String requestId, String action, boolean ok, String address, String error) {
+                  try {
+                      JSONObject detail = new JSONObject();
+                      detail.put("requestId", requestId != null ? requestId : "");
+                      detail.put("action", action);
+                      detail.put("ok", ok);
+                      detail.put("address", address != null ? address : "");
+                      if (error != null && !error.isEmpty()) {
+                          detail.put("error", error);
+                      }
+                      dispatchCustomEvent("android-printer-event", detail);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void closeActiveSocket() {
+                  synchronized (socketLock) {
+                      try {
+                          if (activeOutputStream != null) {
+                              activeOutputStream.close();
+                          }
+                      } catch (Exception ignored) {
+                      }
+                      try {
+                          if (activeSocket != null) {
+                              activeSocket.close();
+                          }
+                      } catch (Exception ignored) {
+                      }
+                      activeOutputStream = null;
+                      activeSocket = null;
+                      connectedAddress = "";
+                  }
+              }
+
+              @SuppressLint("MissingPermission")
+              private void connectInternal(String macAddress) throws IOException {
+                  if (!hasRequiredBluetoothPermissions()) {
+                      throw new IOException("Falta el permiso de Dispositivos cercanos (Bluetooth).");
+                  }
+                  if (macAddress == null || macAddress.trim().isEmpty()) {
+                      throw new IOException("No se indico la direccion MAC de la impresora.");
+                  }
+
+                  BluetoothAdapter adapter = getBluetoothAdapterSafe();
+                  if (adapter == null) {
+                      throw new IOException("Este dispositivo no tiene Bluetooth disponible.");
+                  }
+                  if (!adapter.isEnabled()) {
+                      throw new IOException("El Bluetooth esta apagado. Activalo en Ajustes.");
+                  }
+
+                  // Siempre cancelar escaneo activo antes de abrir un socket RFCOMM
+                  try {
+                      if (adapter.isDiscovering()) {
+                          adapter.cancelDiscovery();
+                      }
+                  } catch (Exception ignored) {
+                  }
+
+                  BluetoothDevice device = adapter.getRemoteDevice(macAddress.trim());
+                  closeActiveSocket();
+
+                  IOException lastException = null;
+                  BluetoothSocket socket = null;
+
+                  // Estrategia 1: Insecure RFCOMM SPP (mas rapida y compatible con termicas 58mm/80mm)
+                  try {
+                      socket = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
+                      socket.connect();
+                  } catch (Exception e1) {
+                      lastException = new IOException("Insecure SPP fallo: " + e1.getMessage(), e1);
+                      safeClose(socket);
+                      socket = null;
+                  }
+
+                  // Estrategia 2: Secure RFCOMM SPP estandar
+                  if (socket == null) {
+                      try {
+                          socket = device.createRfcommSocketToServiceRecord(SPP_UUID);
+                          socket.connect();
+                      } catch (Exception e2) {
+                          lastException = new IOException("Secure SPP fallo: " + e2.getMessage(), e2);
+                          safeClose(socket);
+                          socket = null;
+                      }
+                  }
+
+                  // Estrategia 3: Reflexion canal RFCOMM 1 directo (impresoras termicas economicas)
+                  if (socket == null) {
+                      try {
+                          Method createMethod = device.getClass().getMethod("createRfcommSocket", int.class);
+                          socket = (BluetoothSocket) createMethod.invoke(device, 1);
+                          if (socket != null) {
+                              socket.connect();
+                          }
+                      } catch (Exception e3) {
+                          lastException = new IOException("Canal RFCOMM 1 fallo: " + e3.getMessage(), e3);
+                          safeClose(socket);
+                          socket = null;
+                      }
+                  }
+
+                  if (socket == null || !socket.isConnected()) {
+                      throw lastException != null
+                              ? lastException
+                              : new IOException("No se pudo establecer conexion RFCOMM con la impresora.");
+                  }
+
+                  synchronized (socketLock) {
+                      activeSocket = socket;
+                      activeOutputStream = socket.getOutputStream();
+                      connectedAddress = macAddress.trim();
+                  }
+              }
+
+              private void safeClose(BluetoothSocket socket) {
+                  if (socket != null) {
+                      try {
+                          socket.close();
+                      } catch (Exception ignored) {
+                      }
+                  }
+              }
+
+              private void writeEscPosChunked(byte[] payload) throws IOException {
+                  OutputStream out;
+                  synchronized (socketLock) {
+                      if (activeSocket == null || !activeSocket.isConnected() || activeOutputStream == null) {
+                          throw new IOException("La impresora Bluetooth no esta conectada.");
+                      }
+                      out = activeOutputStream;
+                  }
+
+                  int offset = 0;
+                  while (offset < payload.length) {
+                      int length = Math.min(CHUNK_SIZE, payload.length - offset);
+                      out.write(payload, offset, length);
+                      out.flush();
+                      offset += length;
+                      if (offset < payload.length) {
+                          try {
+                              Thread.sleep(8);
+                          } catch (InterruptedException ignored) {
+                              Thread.currentThread().interrupt();
+                          }
+                      }
+                  }
+
+                  try {
+                      Thread.sleep(80);
+                  } catch (InterruptedException ignored) {
+                      Thread.currentThread().interrupt();
+                  }
+              }
+
+              private class NativeBluetoothPermissionsBridge {
+                  @JavascriptInterface
+                  public boolean hasPermissions() {
+                      return hasRequiredBluetoothPermissions();
+                  }
+
+                  @JavascriptInterface
+                  public void requestPermissions() {
+                      runOnUiThread(MainActivity.this::requestRequiredBluetoothPermissions);
+                  }
+              }
+
+              private class AndroidPrinterBridge {
+                  @JavascriptInterface
+                  public boolean isAvailable() {
+                      return true;
+                  }
+
+                  @JavascriptInterface
+                  public boolean isConnected() {
+                      synchronized (socketLock) {
+                          return activeSocket != null && activeSocket.isConnected();
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public String getConnectedAddress() {
+                      synchronized (socketLock) {
+                          return connectedAddress != null ? connectedAddress : "";
+                      }
+                  }
+
+                  @SuppressLint("MissingPermission")
+                  @JavascriptInterface
+                  public String getPairedPrinters() {
+                      JSONArray result = new JSONArray();
+                      try {
+                          if (!hasRequiredBluetoothPermissions()) {
+                              return result.toString();
+                          }
+                          BluetoothAdapter adapter = getBluetoothAdapterSafe();
+                          if (adapter == null || !adapter.isEnabled()) {
+                              return result.toString();
+                          }
+                          Set<BluetoothDevice> bondedDevices = adapter.getBondedDevices();
+                          if (bondedDevices != null) {
+                              for (BluetoothDevice device : bondedDevices) {
+                                  JSONObject item = new JSONObject();
+                                  String name = device.getName();
+                                  item.put("name", (name != null && !name.trim().isEmpty()) ? name : "Impresora Bluetooth");
+                                  item.put("address", device.getAddress());
+                                  item.put("bonded", true);
+                                  result.put(item);
+                              }
+                          }
+                      } catch (Exception ignored) {
+                      }
+                      return result.toString();
+                  }
+
+                  @JavascriptInterface
+                  public void connectAsync(final String macAddress, final String requestId) {
+                      btExecutor.execute(() -> {
+                          try {
+                              connectInternal(macAddress);
+                              dispatchPrinterEvent(requestId, "connect", true, macAddress, null);
+                          } catch (Exception e) {
+                              closeActiveSocket();
+                              dispatchPrinterEvent(requestId, "connect", false, macAddress, e.getMessage());
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void disconnectAsync(final String requestId) {
+                      btExecutor.execute(() -> {
+                          closeActiveSocket();
+                          dispatchPrinterEvent(requestId, "disconnect", true, "", null);
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void printBase64Async(final String base64Data, final String macAddress, final String requestId) {
+                      btExecutor.execute(() -> {
+                          String targetMac = (macAddress != null && !macAddress.trim().isEmpty())
+                                  ? macAddress.trim()
+                                  : getConnectedAddress();
+                          try {
+                              byte[] payload = Base64.decode(base64Data, Base64.DEFAULT);
+                              boolean needsConnect;
+                              synchronized (socketLock) {
+                                  needsConnect = activeSocket == null
+                                          || !activeSocket.isConnected()
+                                          || (!targetMac.isEmpty() && !targetMac.equalsIgnoreCase(connectedAddress));
+                              }
+                              if (needsConnect) {
+                                  connectInternal(targetMac);
+                              }
+
+                              try {
+                                  writeEscPosChunked(payload);
+                              } catch (IOException firstFailure) {
+                                  // Si la impresora se durmio y el socket murio, reconectar 1 vez y reenviar
+                                  closeActiveSocket();
+                                  try {
+                                      Thread.sleep(150);
+                                  } catch (InterruptedException ignored) {
+                                      Thread.currentThread().interrupt();
+                                  }
+                                  connectInternal(targetMac);
+                                  writeEscPosChunked(payload);
+                              }
+
+                              dispatchPrinterEvent(requestId, "print", true, targetMac, null);
+                          } catch (Exception e) {
+                              closeActiveSocket();
+                              dispatchPrinterEvent(requestId, "print", false, targetMac, e.getMessage());
+                          }
+                      });
+                  }
+              }
+          }
+          EOF
+
+      - name: Compilar APK Debug con Gradle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Preparar archivo APK descargable
+        run: |
+          mkdir -p apk-output
+          cp android/app/build/outputs/apk/debug/app-debug.apk apk-output/Pulperia-La-Estacion-67.apk
+          ls -lh apk-output/
+
+      - name: Subir APK descargable (.zip en Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: LaEstacion67-Android-APK
+          path: apk-output/Pulperia-La-Estacion-67.apk
+          retention-days: 30

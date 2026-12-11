@@ -1,0 +1,608 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product sold at Pulpería La Estación 67.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the product"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Optional customer-facing description shown in enlarged product view"
+        },
+        "price": {
+          "type": "number",
+          "description": "Selling price per unit in Honduran Lempiras (Lps)"
+        },
+        "costPrice": {
+          "type": "number",
+          "description": "Purchase cost per unit in Honduran Lempiras (Lps) — manager-only financial field"
+        },
+        "stock": {
+          "type": "number",
+          "description": "Current inventory units available"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_\\-]+$",
+          "description": "Dynamic product category slug for catalog browsing"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Package unit description"
+        },
+        "iconKey": {
+          "type": "string",
+          "enum": [
+            "papel",
+            "detergente",
+            "cloro",
+            "soda",
+            "huevos",
+            "pan_tostado",
+            "pan_molde",
+            "pan_blanco",
+            "azucar",
+            "cafe",
+            "tortillitas",
+            "tajaditas",
+            "mani",
+            "galletas",
+            "churros",
+            "generico"
+          ],
+          "description": "Key referencing custom SVG product illustration"
+        },
+        "barcode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "Product barcode / SKU for POS scanner"
+        },
+        "expiryDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 10,
+          "description": "Optional expiration date in YYYY-MM-DD format"
+        },
+        "vidrio": {
+          "type": "boolean",
+          "description": "Whether item uses returnable glass bottle excluded from standard catalog"
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether product is active in store inventory"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update"
+        }
+      },
+      "required": [
+        "name",
+        "price",
+        "stock",
+        "category",
+        "unit",
+        "iconKey",
+        "vidrio",
+        "active",
+        "updatedAt"
+      ]
+    },
+    "DeliveryOrder": {
+      "title": "DeliveryOrder",
+      "description": "Customer delivery order (catalog groceries or special beer 6-pack).",
+      "type": "object",
+      "properties": {
+        "customerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "orderType": {
+          "type": "string",
+          "enum": ["catalogo", "cerveza"]
+        },
+        "itemsSummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "itemIds": {
+          "type": "array"
+        },
+        "itemQuantities": {
+          "type": "array"
+        },
+        "itemCount": {
+          "type": "number"
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "deliveryFee": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "includesFreePanTostado": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pendiente", "entregado", "cancelado"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "customerUid",
+        "customerName",
+        "address",
+        "orderType",
+        "itemsSummary",
+        "itemIds",
+        "itemQuantities",
+        "itemCount",
+        "subtotal",
+        "deliveryFee",
+        "total",
+        "includesFreePanTostado",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SaleRecord": {
+      "title": "SaleRecord",
+      "description": "Immutable completed revenue ledger record from local POS or delivered orders.",
+      "type": "object",
+      "properties": {
+        "recordedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["caja_local", "delivery", "cerveza"]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "itemCount": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "costTotal": {
+          "type": "number",
+          "description": "Total purchase cost of items sold in Lps"
+        },
+        "netProfit": {
+          "type": "number",
+          "description": "Net profit of the sale in Lps (revenue minus purchase cost)"
+        },
+        "itemIds": {
+          "type": "array",
+          "description": "Bounded list of product IDs sold (<= 20)"
+        },
+        "itemNames": {
+          "type": "array",
+          "description": "Bounded list of product names at time of sale (<= 20)"
+        },
+        "itemQuantities": {
+          "type": "array",
+          "description": "Bounded list of unit quantities per product sold (<= 20)"
+        },
+        "itemUnitPrices": {
+          "type": "array",
+          "description": "Bounded list of unit selling prices at time of sale (<= 20)"
+        },
+        "itemUnitCosts": {
+          "type": "array",
+          "description": "Bounded list of unit purchase costs at time of sale (<= 20)"
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "recordedByUid",
+        "channel",
+        "summary",
+        "itemCount",
+        "total",
+        "orderId",
+        "createdAt"
+      ]
+    },
+    "CustomerProfile": {
+      "title": "CustomerProfile",
+      "description": "Registered neighborhood customer profile readable by the customer, authorized local vendors, and store owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "fullName", "phone", "address", "reference", "createdAt", "updatedAt"]
+    },
+    "VendorAccount": {
+      "title": "VendorAccount",
+      "description": "Authorized local cashier account managed by store owner.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "name", "active", "addedByUid", "createdAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Authorized store owner/manager account.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["gerente", "cajero"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "StoreMeta": {
+      "title": "StoreMeta",
+      "description": "Public store settings and initialization sentinel without PII.",
+      "type": "object",
+      "properties": {
+        "seeded": {
+          "type": "boolean"
+        },
+        "hideOutOfStock": {
+          "type": "boolean"
+        },
+        "deliveryFee": {
+          "type": "number",
+          "description": "Moto delivery fee in Lps (0 means free delivery)"
+        },
+        "deliveryTimeLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Estimated delivery time text shown to customers"
+        },
+        "catalogMessage": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Customizable storefront message shown in the catalog"
+        },
+        "cartMessage": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Customizable storefront message shown inside the cart"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["updatedAt"]
+    },
+    "ProductPhoto": {
+      "title": "ProductPhoto",
+      "description": "Compressed JPEG thumbnail for a storefront product stored separately from stock updates.",
+      "type": "object",
+      "properties": {
+        "imageData": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 120000,
+          "description": "Compressed base64 JPEG/PNG/WebP data URL"
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the thumbnail is publicly active in the storefront"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["imageData", "active", "updatedAt"]
+    },
+    "CatalogCategory": {
+      "title": "CatalogCategory",
+      "description": "Customizable storefront category tab managed by the store owner.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "order": {
+          "type": "number"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "order", "visible", "updatedAt"]
+    },
+    "BusinessExpense": {
+      "title": "BusinessExpense",
+      "description": "Private store operating expense record accessible exclusively to the store owner.",
+      "type": "object",
+      "properties": {
+        "concept": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "category": {
+          "type": "string",
+          "enum": ["mercaderia", "servicios", "alquiler", "salarios", "transporte", "publicidad", "otros"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "recordedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["concept", "category", "amount", "date", "notes", "recordedByUid", "createdAt"]
+    },
+    "PromoBanner": {
+      "title": "PromoBanner",
+      "description": "Storefront promotional ad slide managed by the store owner.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "badgeText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "ctaLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "targetCategory": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["verde", "amarillo", "rojo", "oscuro"]
+        },
+        "order": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "subtitle",
+        "badgeText",
+        "ctaLabel",
+        "targetCategory",
+        "theme",
+        "order",
+        "active",
+        "updatedAt"
+      ]
+    },
+    "PromoPhoto": {
+      "title": "PromoPhoto",
+      "description": "Compressed promotional banner photo stored separately from text/order edits.",
+      "type": "object",
+      "properties": {
+        "imageData": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 120000
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["imageData", "active", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Storefront product catalog, purchase costs, barcodes, expiration dates, and live stock"
+    },
+    "/productPhotos/{productId}": {
+      "schema": { "$ref": "#/entities/ProductPhoto" },
+      "description": "Compressed product thumbnail photos readable publicly for catalog display and writable only by store owner"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/CatalogCategory" },
+      "description": "Dynamic catalog category tabs readable publicly when visible and managed exclusively by store owner"
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/BusinessExpense" },
+      "description": "Private operating expenses ledger accessible strictly by store owner"
+    },
+    "/promotions/{promoId}": {
+      "schema": { "$ref": "#/entities/PromoBanner" },
+      "description": "Promotional carousel slides readable publicly when active and managed exclusively by store owner"
+    },
+    "/promotionPhotos/{promoId}": {
+      "schema": { "$ref": "#/entities/PromoPhoto" },
+      "description": "Compressed promotional banner photographs readable publicly when active and managed exclusively by store owner"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/DeliveryOrder" },
+      "description": "Customer delivery orders scoped to owner, vendors, or customer"
+    },
+    "/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/SaleRecord" },
+      "description": "Immutable completed sales ledger with unit cost & profit snapshot"
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/CustomerProfile" },
+      "description": "Registered customer profiles readable by the customer and authorized staff (vendors and owner)"
+    },
+    "/vendors/{vendorEmail}": {
+      "schema": { "$ref": "#/entities/VendorAccount" },
+      "description": "Owner-authorized local POS cashier accounts keyed by lowercase email"
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Authorized manager accounts"
+    },
+    "/storeMeta/{docId}": {
+      "schema": { "$ref": "#/entities/StoreMeta" },
+      "description": "Public store initialization flag and storefront display settings"
+    }
+  }
+}

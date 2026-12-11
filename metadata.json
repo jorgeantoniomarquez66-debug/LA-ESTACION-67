@@ -1,0 +1,6 @@
+{
+  "name": "Pulpería La Estación 67",
+  "description": "Tienda de barrio en Barrio Naco, Cortés con catálogo en vivo, promociones, apartado especial de cerveza, caja local y panel de gerencia.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
