@@ -25,6 +25,7 @@ import {
   type SaleRecord,
 } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
+import { saveTextFileCrossPlatform } from '../utils/nativeAndroidFiles';
 import { ProductArtwork } from './ProductArtwork';
 
 type PeriodFilter = 'hoy' | 'semana' | 'mes' | 'todo';
@@ -432,16 +433,17 @@ export function GerenteProfitDashboard({
 
     const csvString =
       '\uFEFF' + rows.map((r) => r.map((cell) => escapeCsvCell(cell)).join(',')).join('\r\n');
-    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `resumen-financiero-estacion67-${period}-${getTodayIso()}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    notify('success', 'Resumen CSV descargado', `Periodo: ${activePeriodLabel}`);
+    const fileName = `resumen-financiero-estacion67-${period}-${getTodayIso()}.csv`;
+    const result = saveTextFileCrossPlatform(fileName, csvString, 'text/csv');
+    if (result.ok) {
+      notify(
+        'success',
+        'Resumen CSV guardado',
+        result.savedPath ? `Guardado en ${result.savedPath}` : `Periodo: ${activePeriodLabel}`,
+      );
+    } else {
+      notify('error', 'No se pudo exportar', result.error || 'Intenta nuevamente.');
+    }
   }
 
   return (

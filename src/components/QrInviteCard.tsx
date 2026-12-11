@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
-import { Check, Copy, Download, Printer, QrCode, X } from 'lucide-react';
+import { Check, Copy, Download, Printer, QrCode, Share2, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import {
+  saveDataUrlFileCrossPlatform,
+  shareDataUrlToWhatsAppCrossPlatform,
+} from '../utils/nativeAndroidFiles';
 
 export function QrInviteCard() {
   const { registeredCustomers, notify } = useStore();
@@ -48,6 +52,36 @@ export function QrInviteCard() {
       window.setTimeout(() => setCopied(false), 2400);
     } catch {
       notify('info', 'Copia el enlace manualmente', clientUrl);
+    }
+  }
+
+  function handleDownloadQr() {
+    if (!qrDataUrl) return;
+    const result = saveDataUrlFileCrossPlatform(
+      'qr-clientes-pulperia-la-estacion-67.png',
+      qrDataUrl,
+      'image/png',
+    );
+    if (result.ok) {
+      notify(
+        'success',
+        'QR guardado',
+        result.savedPath ? `Guardado en ${result.savedPath}` : 'Imagen QR descargada.',
+      );
+    } else {
+      notify('error', 'No se pudo guardar el QR', result.error || 'Intenta nuevamente.');
+    }
+  }
+
+  async function handleShareQrWhatsApp() {
+    if (!qrDataUrl) return;
+    const result = await shareDataUrlToWhatsAppCrossPlatform(
+      'qr-clientes-pulperia-la-estacion-67.png',
+      qrDataUrl,
+      `¡Haz tu pedido en Pulpería La Estación 67! Escanea el QR o entra aquí: ${clientUrl}`,
+    );
+    if (!result.ok) {
+      notify('error', 'No se pudo compartir', result.error || 'Intenta nuevamente.');
     }
   }
 
@@ -101,7 +135,7 @@ export function QrInviteCard() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => void handleCopy()}
@@ -120,17 +154,25 @@ export function QrInviteCard() {
                 )}
               </button>
 
-              <a
-                href={qrDataUrl || '#'}
-                download="qr-clientes-pulperia-la-estacion-67.png"
-                aria-disabled={!qrDataUrl}
-                className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-[#FDE047] text-[#0A2E17] text-xs font-bold rounded-xl hover:bg-[#FACC15] transition-colors whitespace-nowrap ${
-                  !qrDataUrl ? 'pointer-events-none opacity-50' : ''
-                }`}
+              <button
+                type="button"
+                disabled={!qrDataUrl}
+                onClick={() => void handleShareQrWhatsApp()}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-[#15803D] text-white text-xs font-bold rounded-xl hover:bg-[#166534] disabled:opacity-50 transition-colors whitespace-nowrap"
+              >
+                <Share2 className="w-4 h-4 text-[#FDE047]" aria-hidden="true" />
+                Compartir QR
+              </button>
+
+              <button
+                type="button"
+                disabled={!qrDataUrl}
+                onClick={handleDownloadQr}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-[#FDE047] text-[#0A2E17] text-xs font-bold rounded-xl hover:bg-[#FACC15] disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 <Download className="w-4 h-4" aria-hidden="true" />
                 Descargar QR
-              </a>
+              </button>
 
               <button
                 type="button"

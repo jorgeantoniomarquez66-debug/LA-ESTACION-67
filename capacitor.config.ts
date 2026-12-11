@@ -14,6 +14,7 @@ interface NativeCapacitorConfig {
   };
   android: {
     allowMixedContent: boolean;
+    backgroundColor: string;
     captureInput: boolean;
     webContentsDebuggingEnabled: boolean;
   };
@@ -40,6 +41,7 @@ const config: NativeCapacitorConfig = {
   },
   android: {
     allowMixedContent: true,
+    backgroundColor: '#0D7A3A',
     captureInput: true,
     webContentsDebuggingEnabled: false,
   },

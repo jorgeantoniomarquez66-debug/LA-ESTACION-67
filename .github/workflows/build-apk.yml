@@ -8,14 +8,14 @@ on:
 
 jobs:
   build-apk:
-    name: Compilar APK Nativo (Bluetooth ESC/POS + En Linea)
+    name: Compilar APK Nativo (Bluetooth ESC/POS + Camara + Descargas + WhatsApp)
     runs-on: ubuntu-latest
 
     steps:
       - name: Descargar codigo fuente
         uses: actions/checkout@v4
 
-      - name: Configurar Node 22
+      - name: Configurar Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -32,20 +32,50 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Instalar dependencias del proyecto y compilar web
+      - name: Instalar dependencias y compilar app web
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run build
 
-      - name: Instalar Capacitor 6 solo en CI
+      - name: Instalar Capacitor 6 fijo solo en CI
         run: |
-          npm install --no-save @capacitor/core@^6 @capacitor/cli@^6 @capacitor/android@^6
+          npm install --no-save --legacy-peer-deps @capacitor/core@^6 @capacitor/cli@^6 @capacitor/android@^6
 
-      - name: Convertir capacitor.config.ts a capacitor.config.json
+      - name: Preparar configuracion JSON compatible con Capacitor CLI
         run: |
-          npx tsx -e "import config from './capacitor.config.ts'; import fs from 'node:fs'; fs.writeFileSync('capacitor.config.json', JSON.stringify(config, null, 2));"
-          rm -f capacitor.config.ts
-          cat capacitor.config.json
+          node -e '
+            const fs = require("fs");
+            const capConfig = {
+              appId: "com.laestacion67.pos",
+              appName: "Pulperia La Estacion 67",
+              webDir: "dist",
+              bundledWebRuntime: false,
+              server: {
+                androidScheme: "https",
+                cleartext: true,
+                allowNavigation: [
+                  "*.firebaseapp.com",
+                  "*.googleapis.com",
+                  "*.gstatic.com",
+                  "*.google.com",
+                  "accounts.google.com",
+                  "*.firebaseio.com",
+                  "*.cloudfunctions.net",
+                  "*.run.app"
+                ]
+              },
+              android: {
+                allowMixedContent: true,
+                backgroundColor: "#0D7A3A",
+                captureInput: true,
+                webContentsDebuggingEnabled: false
+              }
+            };
+            if (fs.existsSync("capacitor.config.ts")) {
+              fs.renameSync("capacitor.config.ts", "capacitor.config.ts.bak");
+            }
+            fs.writeFileSync("capacitor.config.json", JSON.stringify(capConfig, null, 2));
+          '
 
       - name: Inicializar y sincronizar plataforma Android
         run: |
@@ -54,68 +84,96 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Forzar compileSdk 34, targetSdk 34 y buildToolsVersion 34.0.0
+      - name: Asegurar compileSdk 34, targetSdk 34 y buildToolsVersion 34.0.0 en Gradle
         run: |
           node -e '
-            const fs = require("node:fs");
-
+            const fs = require("fs");
             const varsPath = "android/variables.gradle";
-            let vars = fs.readFileSync(varsPath, "utf8");
-            vars = vars
-              .replace(/minSdkVersion\s*=\s*\d+/g, "minSdkVersion = 23")
-              .replace(/compileSdkVersion\s*=\s*\d+/g, "compileSdkVersion = 34")
-              .replace(/targetSdkVersion\s*=\s*\d+/g, "targetSdkVersion = 34");
-            fs.writeFileSync(varsPath, vars, "utf8");
-
-            const appGradlePath = "android/app/build.gradle";
-            let gradle = fs.readFileSync(appGradlePath, "utf8");
-            gradle = gradle.replace(/compileSdk\s+rootProject\.ext\.compileSdkVersion/g, "compileSdk 34");
-            gradle = gradle.replace(/compileSdkVersion\s+rootProject\.ext\.compileSdkVersion/g, "compileSdk 34");
-            gradle = gradle.replace(/targetSdkVersion\s+rootProject\.ext\.targetSdkVersion/g, "targetSdkVersion 34");
-            gradle = gradle.replace(/targetSdk\s+rootProject\.ext\.targetSdkVersion/g, "targetSdk 34");
-            if (!gradle.includes("buildToolsVersion")) {
-              gradle = gradle.replace(/android\s*\{/, "android {\n    buildToolsVersion \"34.0.0\"");
-            } else {
-              gradle = gradle.replace(/buildToolsVersion\s+["\x27][^"\x27]+["\x27]/g, "buildToolsVersion \"34.0.0\"");
+            if (fs.existsSync(varsPath)) {
+              let varsGradle = fs.readFileSync(varsPath, "utf8");
+              varsGradle = varsGradle
+                .replace(/minSdkVersion\s*=\s*\d+/g, "minSdkVersion = 23")
+                .replace(/compileSdkVersion\s*=\s*\d+/g, "compileSdkVersion = 34")
+                .replace(/targetSdkVersion\s*=\s*\d+/g, "targetSdkVersion = 34");
+              fs.writeFileSync(varsPath, varsGradle, "utf8");
             }
-            fs.writeFileSync(appGradlePath, gradle, "utf8");
+            const appGradlePath = "android/app/build.gradle";
+            if (fs.existsSync(appGradlePath)) {
+              let appGradle = fs.readFileSync(appGradlePath, "utf8");
+              appGradle = appGradle
+                .replace(/compileSdk(?:Version)?\s+[^\r\n]+/, "compileSdk 34")
+                .replace(/targetSdk(?:Version)?\s+[^\r\n]+/, "targetSdk 34");
+              if (/buildToolsVersion\s+[^\r\n]+/.test(appGradle)) {
+                appGradle = appGradle.replace(/buildToolsVersion\s+[^\r\n]+/, "buildToolsVersion \"34.0.0\"");
+              } else {
+                appGradle = appGradle.replace("compileSdk 34", "compileSdk 34\n    buildToolsVersion \"34.0.0\"");
+              }
+              fs.writeFileSync(appGradlePath, appGradle, "utf8");
+            }
           '
 
-      - name: Configurar permisos de Internet, Camara y Bluetooth Classic (Android 12+) en AndroidManifest.xml
+      - name: Inyectar permisos, trafico local, camara opcional, queries WhatsApp y file_paths.xml
         run: |
           node -e '
-            const fs = require("node:fs");
+            const fs = require("fs");
             const manifestPath = "android/app/src/main/AndroidManifest.xml";
             let xml = fs.readFileSync(manifestPath, "utf8");
 
-            const permissions = [
-              "<uses-permission android:name=\"android.permission.INTERNET\" />",
-              "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\" />",
-              "<uses-permission android:name=\"android.permission.CAMERA\" />",
-              "<uses-permission android:name=\"android.permission.BLUETOOTH\" android:maxSdkVersion=\"30\" />",
-              "<uses-permission android:name=\"android.permission.BLUETOOTH_ADMIN\" android:maxSdkVersion=\"30\" />",
-              "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" android:maxSdkVersion=\"30\" />",
-              "<uses-permission android:name=\"android.permission.BLUETOOTH_SCAN\" android:usesPermissionFlags=\"neverForLocation\" />",
-              "<uses-permission android:name=\"android.permission.BLUETOOTH_CONNECT\" />",
-              "<uses-feature android:name=\"android.hardware.bluetooth\" android:required=\"false\" />"
+            const permisos = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+              "android.permission.CAMERA",
+              "android.permission.BLUETOOTH",
+              "android.permission.BLUETOOTH_ADMIN",
+              "android.permission.BLUETOOTH_CONNECT",
+              "android.permission.BLUETOOTH_SCAN",
+              "android.permission.ACCESS_FINE_LOCATION"
             ];
 
-            for (const perm of permissions) {
-              const nameMatch = perm.match(/android:name="([^"]+)"/);
-              const permName = nameMatch ? nameMatch[1] : "";
-              if (permName && !xml.includes(`android:name="${permName}"`)) {
-                xml = xml.replace("<application", `    ${perm}\n\n    <application`);
-              }
+            const missingLines = permisos
+              .filter((perm) => !xml.includes(`android:name="${perm}"`))
+              .map((perm) => `    <uses-permission android:name="${perm}" />`);
+
+            const optionalFeatures = [
+              "android.hardware.camera",
+              "android.hardware.camera.autofocus",
+              "android.hardware.bluetooth"
+            ]
+              .filter((feat) => !xml.includes(`android:name="${feat}"`))
+              .map((feat) => `    <uses-feature android:name="${feat}" android:required="false" />`);
+
+            const toInject = [...missingLines, ...optionalFeatures];
+            if (toInject.length > 0) {
+              xml = xml.replace("<application", `${toInject.join("\n")}\n\n    <application`);
             }
 
             if (!xml.includes("android:usesCleartextTraffic")) {
               xml = xml.replace("<application", "<application\n        android:usesCleartextTraffic=\"true\"");
             }
 
+            if (!xml.includes("com.whatsapp")) {
+              xml = xml.replace(
+                "<application",
+                "    <queries>\n        <package android:name=\"com.whatsapp\" />\n        <package android:name=\"com.whatsapp.w4b\" />\n    </queries>\n\n    <application"
+              );
+            }
+
             fs.writeFileSync(manifestPath, xml, "utf8");
+
+            const filePathsFile = "android/app/src/main/res/xml/file_paths.xml";
+            if (fs.existsSync(filePathsFile)) {
+              let fpXml = fs.readFileSync(filePathsFile, "utf8");
+              if (!fpXml.includes("shared_tickets_cache")) {
+                fpXml = fpXml.replace(
+                  "</paths>",
+                  "    <cache-path name=\"shared_tickets_cache\" path=\".\" />\n</paths>"
+                );
+                fs.writeFileSync(filePathsFile, fpXml, "utf8");
+              }
+            }
           '
 
-      - name: Inyectar motor Bluetooth Classic nativo en MainActivity.java
+      - name: Inyectar MainActivity.java nativo (Bluetooth Classic, Camara WebView, Scoped Storage y WhatsApp Share)
         run: |
           mkdir -p android/app/src/main/java/com/laestacion67/pos
           cat << 'EOF' > android/app/src/main/java/com/laestacion67/pos/MainActivity.java
@@ -127,24 +185,36 @@ jobs:
           import android.bluetooth.BluetoothDevice;
           import android.bluetooth.BluetoothManager;
           import android.bluetooth.BluetoothSocket;
+          import android.content.ClipData;
+          import android.content.ContentResolver;
+          import android.content.ContentValues;
           import android.content.Context;
+          import android.content.Intent;
           import android.content.pm.PackageManager;
+          import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.MediaStore;
           import android.util.Base64;
           import android.webkit.JavascriptInterface;
+          import android.webkit.PermissionRequest;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
 
           import androidx.annotation.NonNull;
           import androidx.core.app.ActivityCompat;
           import androidx.core.content.ContextCompat;
+          import androidx.core.content.FileProvider;
 
           import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.BridgeWebChromeClient;
 
           import org.json.JSONArray;
           import org.json.JSONObject;
 
+          import java.io.File;
+          import java.io.FileOutputStream;
           import java.io.IOException;
           import java.io.OutputStream;
           import java.lang.reflect.Method;
@@ -156,10 +226,15 @@ jobs:
           public class MainActivity extends BridgeActivity {
               private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
               private static final int BT_PERMISSION_REQUEST_CODE = 6701;
+              private static final int CAMERA_PERMISSION_REQUEST_CODE = 6702;
               private static final int CHUNK_SIZE = 512;
+              private static final String DOWNLOAD_SUBFOLDER = "LaEstacion67";
 
               private final ExecutorService btExecutor = Executors.newSingleThreadExecutor();
               private final Object socketLock = new Object();
+
+              private boolean interfacesRegistered = false;
+              private PermissionRequest pendingWebPermissionRequest = null;
 
               private BluetoothSocket activeSocket = null;
               private OutputStream activeOutputStream = null;
@@ -168,25 +243,84 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  registerNativeJsInterfaces();
+              }
 
-                  if (getBridge() != null && getBridge().getWebView() != null) {
-                      WebView webView = getBridge().getWebView();
-                      WebSettings settings = webView.getSettings();
-                      settings.setJavaScriptEnabled(true);
-                      settings.setDomStorageEnabled(true);
-                      settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                          settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-                      }
+              @Override
+              public void onStart() {
+                  super.onStart();
+                  registerNativeJsInterfaces();
+              }
 
-                      webView.addJavascriptInterface(new AndroidPrinterBridge(), "AndroidPrinter");
-                      webView.addJavascriptInterface(new NativeBluetoothPermissionsBridge(), "NativeBluetoothPermissions");
+              private void registerNativeJsInterfaces() {
+                  if (interfacesRegistered) {
+                      return;
                   }
+                  if (getBridge() == null || getBridge().getWebView() == null) {
+                      return;
+                  }
+
+                  WebView webView = getBridge().getWebView();
+                  WebSettings ws = webView.getSettings();
+                  ws.setJavaScriptEnabled(true);
+                  ws.setDomStorageEnabled(true);
+                  ws.setCacheMode(WebSettings.LOAD_DEFAULT);
+                  ws.setMediaPlaybackRequiresUserGesture(false);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                      ws.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+                  }
+
+                  webView.addJavascriptInterface(new AndroidPrinterBridge(), "AndroidPrinter");
+                  webView.addJavascriptInterface(new NativeBluetoothPermissionsBridge(), "NativeBluetoothPermissions");
+                  webView.addJavascriptInterface(new AndroidNativeFilesBridge(), "AndroidNativeFiles");
+
+                  webView.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
+                      @Override
+                      public void onPermissionRequest(final PermissionRequest request) {
+                          runOnUiThread(() -> {
+                              String[] resources = request.getResources();
+                              boolean wantsCamera = false;
+                              if (resources != null) {
+                                  for (String res : resources) {
+                                      if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
+                                          wantsCamera = true;
+                                          break;
+                                      }
+                                  }
+                              }
+
+                              if (!wantsCamera) {
+                                  super.onPermissionRequest(request);
+                                  return;
+                              }
+
+                              if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
+                                      == PackageManager.PERMISSION_GRANTED) {
+                                  request.grant(resources);
+                              } else {
+                                  if (pendingWebPermissionRequest != null) {
+                                      try {
+                                          pendingWebPermissionRequest.deny();
+                                      } catch (Exception ignored) {
+                                      }
+                                  }
+                                  pendingWebPermissionRequest = request;
+                                  ActivityCompat.requestPermissions(
+                                          MainActivity.this,
+                                          new String[] { Manifest.permission.CAMERA },
+                                          CAMERA_PERMISSION_REQUEST_CODE
+                                  );
+                              }
+                          });
+                      }
+                  });
+
+                  interfacesRegistered = true;
               }
 
               @Override
               public void onDestroy() {
-                  closeActiveSocket();
+                  closeActiveSocketLocked();
                   btExecutor.shutdownNow();
                   super.onDestroy();
               }
@@ -245,6 +379,7 @@ jobs:
               @Override
               public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
                   super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
                   if (requestCode == BT_PERMISSION_REQUEST_CODE) {
                       boolean granted = grantResults.length > 0;
                       for (int res : grantResults) {
@@ -254,6 +389,23 @@ jobs:
                           }
                       }
                       dispatchPermissionEvent(granted || hasRequiredBluetoothPermissions());
+                  } else if (requestCode == CAMERA_PERMISSION_REQUEST_CODE) {
+                      final PermissionRequest pending = pendingWebPermissionRequest;
+                      pendingWebPermissionRequest = null;
+                      if (pending != null) {
+                          boolean cameraGranted = grantResults.length > 0
+                                  && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+                          runOnUiThread(() -> {
+                              try {
+                                  if (cameraGranted) {
+                                      pending.grant(pending.getResources());
+                                  } else {
+                                      pending.deny();
+                                  }
+                              } catch (Exception ignored) {
+                              }
+                          });
+                      }
                   }
               }
 
@@ -293,7 +445,7 @@ jobs:
                   }
               }
 
-              private void closeActiveSocket() {
+              private void closeActiveSocketLocked() {
                   synchronized (socketLock) {
                       try {
                           if (activeOutputStream != null) {
@@ -313,13 +465,33 @@ jobs:
                   }
               }
 
+              private void safeClose(BluetoothSocket socket) {
+                  if (socket != null) {
+                      try {
+                          socket.close();
+                      } catch (Exception ignored) {
+                      }
+                  }
+              }
+
               @SuppressLint("MissingPermission")
-              private void connectInternal(String macAddress) throws IOException {
+              private void openSocketLocked(String macAddress, boolean forceReconnect) throws IOException {
                   if (!hasRequiredBluetoothPermissions()) {
                       throw new IOException("Falta el permiso de Dispositivos cercanos (Bluetooth).");
                   }
-                  if (macAddress == null || macAddress.trim().isEmpty()) {
+                  String cleanMac = macAddress != null ? macAddress.trim() : "";
+                  if (cleanMac.isEmpty()) {
                       throw new IOException("No se indico la direccion MAC de la impresora.");
+                  }
+
+                  synchronized (socketLock) {
+                      if (!forceReconnect
+                              && activeSocket != null
+                              && activeSocket.isConnected()
+                              && activeOutputStream != null
+                              && cleanMac.equalsIgnoreCase(connectedAddress)) {
+                          return;
+                      }
                   }
 
                   BluetoothAdapter adapter = getBluetoothAdapterSafe();
@@ -330,7 +502,7 @@ jobs:
                       throw new IOException("El Bluetooth esta apagado. Activalo en Ajustes.");
                   }
 
-                  // Siempre cancelar escaneo activo antes de abrir un socket RFCOMM
+                  // Siempre cancelar escaneo activo antes de conectar RFCOMM
                   try {
                       if (adapter.isDiscovering()) {
                           adapter.cancelDiscovery();
@@ -338,13 +510,13 @@ jobs:
                   } catch (Exception ignored) {
                   }
 
-                  BluetoothDevice device = adapter.getRemoteDevice(macAddress.trim());
-                  closeActiveSocket();
+                  BluetoothDevice device = adapter.getRemoteDevice(cleanMac);
+                  closeActiveSocketLocked();
 
                   IOException lastException = null;
                   BluetoothSocket socket = null;
 
-                  // Estrategia 1: Insecure RFCOMM SPP (mas rapida y compatible con termicas 58mm/80mm)
+                  // Estrategia 1: Insecure RFCOMM SPP
                   try {
                       socket = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
                       socket.connect();
@@ -354,7 +526,7 @@ jobs:
                       socket = null;
                   }
 
-                  // Estrategia 2: Secure RFCOMM SPP estandar
+                  // Estrategia 2: Secure RFCOMM SPP
                   if (socket == null) {
                       try {
                           socket = device.createRfcommSocketToServiceRecord(SPP_UUID);
@@ -366,7 +538,7 @@ jobs:
                       }
                   }
 
-                  // Estrategia 3: Reflexion canal RFCOMM 1 directo (impresoras termicas economicas)
+                  // Estrategia 3: Reflexion canal RFCOMM 1
                   if (socket == null) {
                       try {
                           Method createMethod = device.getClass().getMethod("createRfcommSocket", int.class);
@@ -390,20 +562,11 @@ jobs:
                   synchronized (socketLock) {
                       activeSocket = socket;
                       activeOutputStream = socket.getOutputStream();
-                      connectedAddress = macAddress.trim();
+                      connectedAddress = cleanMac;
                   }
               }
 
-              private void safeClose(BluetoothSocket socket) {
-                  if (socket != null) {
-                      try {
-                          socket.close();
-                      } catch (Exception ignored) {
-                      }
-                  }
-              }
-
-              private void writeEscPosChunked(byte[] payload) throws IOException {
+              private void writeChunksInternal(byte[] payload) throws IOException {
                   OutputStream out;
                   synchronized (socketLock) {
                       if (activeSocket == null || !activeSocket.isConnected() || activeOutputStream == null) {
@@ -431,6 +594,47 @@ jobs:
                       Thread.sleep(80);
                   } catch (InterruptedException ignored) {
                       Thread.currentThread().interrupt();
+                  }
+              }
+
+              private void writeEscPosLocked(String cleanMac, byte[] payload) throws IOException {
+                  openSocketLocked(cleanMac, false);
+                  try {
+                      writeChunksInternal(payload);
+                  } catch (IOException firstFailure) {
+                      // Si el socket viejo quedo muerto porque la impresora se durmio, reconectar 1 vez y reenviar
+                      closeActiveSocketLocked();
+                      try {
+                          Thread.sleep(150);
+                      } catch (InterruptedException ignored) {
+                          Thread.currentThread().interrupt();
+                      }
+                      openSocketLocked(cleanMac, true);
+                      writeChunksInternal(payload);
+                  }
+              }
+
+              private String sanitizeFileName(String rawName, String fallback) {
+                  String candidate = (rawName != null && !rawName.trim().isEmpty()) ? rawName.trim() : fallback;
+                  candidate = candidate.replaceAll("[^a-zA-Z0-9._-]", "_");
+                  return candidate.isEmpty() ? fallback : candidate;
+              }
+
+              private String stripDataUrlPrefix(String base64OrDataUrl) {
+                  if (base64OrDataUrl == null) return "";
+                  int comma = base64OrDataUrl.indexOf(',');
+                  if (base64OrDataUrl.startsWith("data:") && comma >= 0) {
+                      return base64OrDataUrl.substring(comma + 1);
+                  }
+                  return base64OrDataUrl;
+              }
+
+              private boolean isPackageInstalled(String packageName) {
+                  try {
+                      getPackageManager().getPackageInfo(packageName, 0);
+                      return true;
+                  } catch (Exception e) {
+                      return false;
                   }
               }
 
@@ -498,10 +702,10 @@ jobs:
                   public void connectAsync(final String macAddress, final String requestId) {
                       btExecutor.execute(() -> {
                           try {
-                              connectInternal(macAddress);
+                              openSocketLocked(macAddress, true);
                               dispatchPrinterEvent(requestId, "connect", true, macAddress, null);
                           } catch (Exception e) {
-                              closeActiveSocket();
+                              closeActiveSocketLocked();
                               dispatchPrinterEvent(requestId, "connect", false, macAddress, e.getMessage());
                           }
                       });
@@ -510,7 +714,7 @@ jobs:
                   @JavascriptInterface
                   public void disconnectAsync(final String requestId) {
                       btExecutor.execute(() -> {
-                          closeActiveSocket();
+                          closeActiveSocketLocked();
                           dispatchPrinterEvent(requestId, "disconnect", true, "", null);
                       });
                   }
@@ -523,56 +727,169 @@ jobs:
                                   : getConnectedAddress();
                           try {
                               byte[] payload = Base64.decode(base64Data, Base64.DEFAULT);
-                              boolean needsConnect;
-                              synchronized (socketLock) {
-                                  needsConnect = activeSocket == null
-                                          || !activeSocket.isConnected()
-                                          || (!targetMac.isEmpty() && !targetMac.equalsIgnoreCase(connectedAddress));
-                              }
-                              if (needsConnect) {
-                                  connectInternal(targetMac);
-                              }
-
-                              try {
-                                  writeEscPosChunked(payload);
-                              } catch (IOException firstFailure) {
-                                  // Si la impresora se durmio y el socket murio, reconectar 1 vez y reenviar
-                                  closeActiveSocket();
-                                  try {
-                                      Thread.sleep(150);
-                                  } catch (InterruptedException ignored) {
-                                      Thread.currentThread().interrupt();
-                                  }
-                                  connectInternal(targetMac);
-                                  writeEscPosChunked(payload);
-                              }
-
+                              writeEscPosLocked(targetMac, payload);
                               dispatchPrinterEvent(requestId, "print", true, targetMac, null);
                           } catch (Exception e) {
-                              closeActiveSocket();
+                              closeActiveSocketLocked();
                               dispatchPrinterEvent(requestId, "print", false, targetMac, e.getMessage());
                           }
                       });
                   }
               }
+
+              private class AndroidNativeFilesBridge {
+                  @JavascriptInterface
+                  public boolean isAvailable() {
+                      return true;
+                  }
+
+                  @JavascriptInterface
+                  public String saveBase64ToDownloads(final String fileName, final String mimeType, final String base64Content) {
+                      JSONObject res = new JSONObject();
+                      try {
+                          String safeName = sanitizeFileName(fileName, "archivo_estacion67.dat");
+                          String safeMime = (mimeType != null && !mimeType.trim().isEmpty())
+                                  ? mimeType.trim()
+                                  : "application/octet-stream";
+                          byte[] bytes = Base64.decode(stripDataUrlPrefix(base64Content), Base64.DEFAULT);
+
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                              ContentValues values = new ContentValues();
+                              values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                              values.put(MediaStore.Downloads.MIME_TYPE, safeMime);
+                              values.put(
+                                      MediaStore.Downloads.RELATIVE_PATH,
+                                      Environment.DIRECTORY_DOWNLOADS + "/" + DOWNLOAD_SUBFOLDER
+                              );
+                              values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                              ContentResolver resolver = getContentResolver();
+                              Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                              if (uri == null) {
+                                  throw new IOException("No se pudo crear el archivo en Descargas.");
+                              }
+                              try (OutputStream out = resolver.openOutputStream(uri)) {
+                                  if (out == null) {
+                                      throw new IOException("No se pudo abrir el flujo de escritura.");
+                                  }
+                                  out.write(bytes);
+                                  out.flush();
+                              }
+                              values.clear();
+                              values.put(MediaStore.Downloads.IS_PENDING, 0);
+                              resolver.update(uri, values, null, null);
+
+                              res.put("ok", true);
+                              res.put("path", "Descargas/" + DOWNLOAD_SUBFOLDER + "/" + safeName);
+                          } else {
+                              File downloadsRoot = Environment.getExternalStoragePublicDirectory(
+                                      Environment.DIRECTORY_DOWNLOADS);
+                              File folder = new File(downloadsRoot, DOWNLOAD_SUBFOLDER);
+                              if (!folder.exists() && !folder.mkdirs()) {
+                                  throw new IOException("No se pudo crear la carpeta Descargas/" + DOWNLOAD_SUBFOLDER);
+                              }
+                              File outFile = new File(folder, safeName);
+                              try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                                  fos.write(bytes);
+                                  fos.flush();
+                              }
+                              res.put("ok", true);
+                              res.put("path", outFile.getAbsolutePath());
+                          }
+                      } catch (Exception e) {
+                          try {
+                              res.put("ok", false);
+                              res.put("error", e.getMessage() != null ? e.getMessage() : "Error al guardar archivo");
+                          } catch (Exception ignored) {
+                          }
+                      }
+                      return res.toString();
+                  }
+
+                  @JavascriptInterface
+                  public String shareImageToWhatsApp(final String fileName, final String base64Image, final String caption) {
+                      JSONObject res = new JSONObject();
+                      try {
+                          String safeName = sanitizeFileName(fileName, "imagen_estacion67.png");
+                          byte[] bytes = Base64.decode(stripDataUrlPrefix(base64Image), Base64.DEFAULT);
+
+                          File cacheDir = new File(getCacheDir(), "shared_tickets");
+                          if (!cacheDir.exists()) {
+                              cacheDir.mkdirs();
+                          }
+                          File outFile = new File(cacheDir, safeName);
+                          try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                              fos.write(bytes);
+                              fos.flush();
+                          }
+
+                          Uri contentUri = FileProvider.getUriForFile(
+                                  MainActivity.this,
+                                  getPackageName() + ".fileprovider",
+                                  outFile
+                          );
+
+                          String targetPkg = null;
+                          if (isPackageInstalled("com.whatsapp")) {
+                              targetPkg = "com.whatsapp";
+                          } else if (isPackageInstalled("com.whatsapp.w4b")) {
+                              targetPkg = "com.whatsapp.w4b";
+                          }
+
+                          Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                          shareIntent.setType("image/png");
+                          shareIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+                          if (caption != null && !caption.trim().isEmpty()) {
+                              shareIntent.putExtra(Intent.EXTRA_TEXT, caption.trim());
+                          }
+                          shareIntent.setClipData(ClipData.newRawUri("image", contentUri));
+                          shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+
+                          if (targetPkg != null) {
+                              shareIntent.setPackage(targetPkg);
+                              grantUriPermission(targetPkg, contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                              startActivity(shareIntent);
+                          } else {
+                              Intent chooser = Intent.createChooser(shareIntent, "Compartir imagen");
+                              chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                              startActivity(chooser);
+                          }
+
+                          res.put("ok", true);
+                      } catch (Exception e) {
+                          try {
+                              res.put("ok", false);
+                              res.put("error", e.getMessage() != null ? e.getMessage() : "Error al compartir imagen");
+                          } catch (Exception ignored) {
+                          }
+                      }
+                      return res.toString();
+                  }
+              }
           }
           EOF
 
-      - name: Compilar APK Debug con Gradle
+      - name: Compilar app-debug.apk con Gradle
         working-directory: android
         run: |
-          chmod +x gradlew
+          chmod +x ./gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Preparar archivo APK descargable
+      - name: Preparar APK
         run: |
-          mkdir -p apk-output
-          cp android/app/build/outputs/apk/debug/app-debug.apk apk-output/Pulperia-La-Estacion-67.apk
-          ls -lh apk-output/
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "Error: No se encontro $APK_PATH"
+            exit 1
+          fi
+          mkdir -p dist-android
+          cp "$APK_PATH" dist-android/LaEstacion67-Android.apk
+          ls -lh dist-android/
 
-      - name: Subir APK descargable (.zip en Artifacts)
+      - name: Subir instalador Android (ZIP descargable)
         uses: actions/upload-artifact@v4
         with:
-          name: LaEstacion67-Android-APK
-          path: apk-output/Pulperia-La-Estacion-67.apk
+          name: LaEstacion67-Android
+          path: dist-android/LaEstacion67-Android.apk
+          if-no-files-found: error
           retention-days: 30
