@@ -19,7 +19,9 @@ export function ProductArtwork({
         src={photoUrl}
         alt={alt}
         loading="lazy"
-        className={`${className} object-cover rounded-xl`}
+        decoding="async"
+        draggable={false}
+        className={`${className} object-cover object-center rounded-xl`}
       />
     );
   }

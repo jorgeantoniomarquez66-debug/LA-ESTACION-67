@@ -10,14 +10,30 @@
   html {
     font-size: 16px;
     scroll-behavior: smooth;
+    width: 100%;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
   }
 
   body {
+    width: 100%;
+    min-height: 100dvh;
+    overflow-x: clip;
     font-family: var(--font-sans);
     background-color: #FAF7F0;
     color: #0A2E17;
+    text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  img {
+    max-width: 100%;
+    image-rendering: auto;
+  }
+
+  svg {
+    shape-rendering: geometricPrecision;
   }
 
   h1, h2, h3, h4 {
@@ -41,21 +57,29 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Premium Fine Elevation & Signature Brand Surfaces */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Crisp Fine Elevation & Signature Brand Surfaces */
 .surface-card {
   background-color: #FFFDF9;
-  border: 1px solid rgba(10, 46, 23, 0.09);
+  border: 1px solid rgba(10, 46, 23, 0.11);
   box-shadow:
-    0 1px 2px rgba(10, 46, 23, 0.04),
-    0 10px 26px -12px rgba(10, 46, 23, 0.11);
+    0 1px 2px rgba(10, 46, 23, 0.05),
+    0 10px 24px -14px rgba(10, 46, 23, 0.12);
 }
 
 .surface-card-interactive {
   background-color: #FFFDF9;
-  border: 1px solid rgba(10, 46, 23, 0.09);
+  border: 1px solid rgba(10, 46, 23, 0.11);
   box-shadow:
-    0 1px 2px rgba(10, 46, 23, 0.04),
-    0 8px 22px -10px rgba(10, 46, 23, 0.10);
+    0 1px 2px rgba(10, 46, 23, 0.05),
+    0 8px 20px -12px rgba(10, 46, 23, 0.11);
   transition:
     transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -63,10 +87,10 @@
 }
 
 .surface-card-interactive:hover {
-  border-color: rgba(14, 159, 74, 0.38);
+  border-color: rgba(14, 159, 74, 0.42);
   box-shadow:
-    0 2px 6px rgba(10, 46, 23, 0.06),
-    0 16px 34px -12px rgba(10, 46, 23, 0.16);
+    0 2px 6px rgba(10, 46, 23, 0.07),
+    0 14px 30px -12px rgba(10, 46, 23, 0.16);
 }
 
 .header-emerald {

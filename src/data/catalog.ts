@@ -1,3 +1,6 @@
+import despensaBannerImg from '../assets/images/despensa_pan_cafe_1796822470308.jpg';
+import snacksBannerImg from '../assets/images/promo_pachanga_snacks_1796822467538.jpg';
+
 export type ProductCategory = string;
 
 export interface CatalogCategory {
@@ -91,6 +94,7 @@ export interface DeliveryOrder {
   id: string;
   customerUid: string;
   customerName: string;
+  customerPhone?: string;
   address: string;
   orderType: 'catalogo' | 'cerveza';
   itemsSummary: string;
@@ -164,12 +168,14 @@ export interface PrintableReceipt {
 export interface StoreSettings {
   hideOutOfStock: boolean;
   deliveryFee: number;
+  minOrderForDelivery: number;
   deliveryTimeLabel: string;
   catalogMessage: string;
   cartMessage: string;
 }
 
 export const DELIVERY_FEE_LPS = 30;
+export const DEFAULT_MIN_ORDER_FOR_DELIVERY_LPS = 150;
 export const FREE_PAN_TOSTADO_THRESHOLD_LPS = 200;
 export const LOW_STOCK_THRESHOLD = 5;
 export const EXPIRY_WARNING_DAYS = 14;
@@ -177,6 +183,7 @@ export const EXPIRY_WARNING_DAYS = 14;
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   hideOutOfStock: false,
   deliveryFee: DELIVERY_FEE_LPS,
+  minOrderForDelivery: DEFAULT_MIN_ORDER_FOR_DELIVERY_LPS,
   deliveryTimeLabel: '25–35 min',
   catalogMessage: 'Productos frescos directo hasta tu puerta en Barrio Naco, Cortés.',
   cartMessage: 'Pago en efectivo al recibir tu pedido en casa.',
@@ -185,6 +192,60 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
 export function formatDeliveryFee(fee: number): string {
   if (!Number.isFinite(fee) || fee <= 0) return 'Envío gratis';
   return formatLps(fee);
+}
+
+/**
+ * Formats a Honduras 8-digit phone number or international phone into a clean WhatsApp string.
+ * Returns null if invalid.
+ */
+export function formatWhatsAppPhone(rawPhone: string, defaultCountryCode = '504'): string | null {
+  const trimmed = rawPhone.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith('+')) {
+    const digits = trimmed.slice(1).replace(/\D/g, '');
+    if (!/^[1-9][0-9]{7,14}$/.test(digits)) return null;
+    if (digits.startsWith(defaultCountryCode) && digits.length === defaultCountryCode.length + 8) {
+      const local = digits.slice(defaultCountryCode.length);
+      return `+${defaultCountryCode} ${local.slice(0, 4)}-${local.slice(4)}`;
+    }
+    return `+${digits}`;
+  }
+
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 8) {
+    return `+${defaultCountryCode} ${digits.slice(0, 4)}-${digits.slice(4)}`;
+  }
+  if (digits.startsWith(defaultCountryCode) && digits.length === defaultCountryCode.length + 8) {
+    const local = digits.slice(defaultCountryCode.length);
+    return `+${defaultCountryCode} ${local.slice(0, 4)}-${local.slice(4)}`;
+  }
+  if (digits.length >= 10 && digits.length <= 15) {
+    return `+${digits}`;
+  }
+  return null;
+}
+
+/**
+ * Builds a safe https://wa.me/... link for coordinating customer deliveries over WhatsApp.
+ */
+export function buildWhatsAppContactUrl(
+  rawPhone: string,
+  message: string,
+  defaultCountryCode = '504',
+): string | null {
+  const trimmed = rawPhone.trim();
+  if (!trimmed) return null;
+
+  let digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 8) {
+    digits = `${defaultCountryCode}${digits}`;
+  }
+  if (!/^[1-9][0-9]{7,14}$/.test(digits)) {
+    return null;
+  }
+
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
 export const DEFAULT_CATEGORIES: CatalogCategory[] = [
@@ -233,7 +294,7 @@ export const DEFAULT_PROMO_BANNERS: (PromoBanner & { fallbackImage: string })[] 
     order: 0,
     active: true,
     updatedAtMs: 0,
-    fallbackImage: '/src/assets/images/despensa_pan_cafe_1796822470308.jpg',
+    fallbackImage: despensaBannerImg,
   },
   {
     id: 'default-snacks-tarde',
@@ -246,7 +307,7 @@ export const DEFAULT_PROMO_BANNERS: (PromoBanner & { fallbackImage: string })[] 
     order: 1,
     active: true,
     updatedAtMs: 0,
-    fallbackImage: '/src/assets/images/promo_pachanga_snacks_1796822467538.jpg',
+    fallbackImage: snacksBannerImg,
   },
 ];
 

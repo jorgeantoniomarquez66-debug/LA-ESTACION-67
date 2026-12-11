@@ -1,5 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Bike, MessageSquareText, Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  Bike,
+  MessageSquareText,
+  Minus,
+  Plus,
+  ShoppingCart,
+  Trash2,
+} from 'lucide-react';
 import { formatDeliveryFee, formatLps, type DeliveryOrder } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 import { ProductArtwork } from './ProductArtwork';
@@ -18,6 +26,7 @@ export function CartDrawer({
 }: CartDrawerProps) {
   const {
     user,
+    activeCustomerUid,
     authBusy,
     customerProfile,
     productPhotos,
@@ -71,9 +80,17 @@ export function CartDrawer({
 
   const trimmedCartMessage = storeSettings.cartMessage.trim();
   const isFreeDelivery = cartDeliveryFee <= 0;
+  const minOrderForDelivery = storeSettings.minOrderForDelivery;
+  const remainingForMinOrder =
+    minOrderForDelivery > 0 ? Math.max(0, minOrderForDelivery - cartSubtotal) : 0;
+  const meetsMinOrder = remainingForMinOrder <= 0;
+  const minOrderProgressPct =
+    minOrderForDelivery > 0
+      ? Math.min(100, Math.round((cartSubtotal / minOrderForDelivery) * 100))
+      : 100;
 
   return (
-    <div className="max-w-2xl mx-auto space-y-5 pb-4">
+    <div className="w-full max-w-3xl mx-auto space-y-5 pb-4">
       {/* Refined Deep-Emerald Inline Cart Header (bottom tabs stay visible) */}
       <section className="relative overflow-hidden bg-gradient-to-r from-[#08351A] via-[#0D6B33] to-[#0E9F4A] text-white rounded-3xl px-5 py-5 sm:px-6 flex items-center justify-between gap-3 shadow-[0_14px_32px_-14px_rgba(6,36,18,0.45)] ring-1 ring-[#FDE047]/30">
         <div className="min-w-0">
@@ -86,6 +103,7 @@ export function CartDrawer({
               {storeSettings.deliveryFee <= 0
                 ? 'Envío gratis en moto'
                 : `Envío en moto ${formatLps(storeSettings.deliveryFee)}`}
+              {minOrderForDelivery > 0 && ` · Mínimo ${formatLps(minOrderForDelivery)}`}
               {' · '}Entrega aprox. {storeSettings.deliveryTimeLabel}
             </span>
           </p>
@@ -159,24 +177,31 @@ export function CartDrawer({
             <p className="text-xs font-bold text-[#0D7A3A]">Paso 1 · Tus productos</p>
             <ul className="divide-y divide-[#EFEAD8]">
               {cart.map(({ product, quantity }) => (
-                <li key={product.id} className="py-3.5 flex items-center gap-3">
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-b from-[#FAF5E6] to-[#F1FAF3] ring-1 ring-[#0A2E17]/8 flex items-center justify-center overflow-hidden shrink-0">
-                    <ProductArtwork
-                      iconKey={product.iconKey}
-                      photoUrl={productPhotos[product.id]}
-                      alt={product.name}
-                      className={productPhotos[product.id] ? 'w-14 h-14' : 'w-11 h-11'}
-                    />
+                <li
+                  key={product.id}
+                  className="py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-14 h-14 rounded-xl bg-gradient-to-b from-[#FAF5E6] to-[#F1FAF3] ring-1 ring-[#0A2E17]/10 flex items-center justify-center overflow-hidden shrink-0">
+                      <ProductArtwork
+                        iconKey={product.iconKey}
+                        photoUrl={productPhotos[product.id]}
+                        alt={product.name}
+                        className={productPhotos[product.id] ? 'w-14 h-14' : 'w-11 h-11'}
+                      />
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm sm:text-base font-bold text-[#0A2E17] truncate">
+                        {product.name}
+                      </p>
+                      <p className="font-mono text-sm font-bold text-[#0D7A3A] tabular-nums">
+                        {formatLps(product.price)} c/u
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="flex-1 min-w-0">
-                    <p className="text-base font-bold text-[#0A2E17] truncate">{product.name}</p>
-                    <p className="font-mono text-sm font-bold text-[#0D7A3A] tabular-nums">
-                      {formatLps(product.price)} c/u
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 ml-auto shrink-0">
                     <button
                       type="button"
                       onClick={() => updateCartQty(product.id, -1)}
@@ -254,7 +279,7 @@ export function CartDrawer({
 
             <div className="space-y-1.5">
               <label htmlFor="cart-dir" className="block text-sm font-bold text-[#0A2E17]">
-                ¿En qué bloque y número de casa vives?
+                Barrio, Colonia o punto de entrega
               </label>
               <input
                 id="cart-dir"
@@ -263,7 +288,7 @@ export function CartDrawer({
                 required
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="Ej. Bloque 7, casa 14, portón verde"
+                placeholder="Ej. Barrio Naco, frente a la escuela"
                 className="w-full min-h-[50px] px-4 py-3 bg-white border border-[#DFD7BF] rounded-xl text-base text-[#0A2E17] focus:border-[#0E9F4A] focus:ring-2 focus:ring-[#0E9F4A]/15 focus:outline-none transition-all"
               />
             </div>
@@ -297,17 +322,55 @@ export function CartDrawer({
               </span>
             </div>
 
+            {!meetsMinOrder && minOrderForDelivery > 0 && (
+              <div className="bg-[#FEF3C7] border border-[#D97706]/40 rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle
+                    className="w-5 h-5 text-[#B45309] shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-bold text-[#0A2E17]">
+                      Compra mínima para envío: {formatLps(minOrderForDelivery)}
+                    </p>
+                    <p className="text-xs text-[#78350F] leading-snug">
+                      Te faltan{' '}
+                      <strong className="font-mono">{formatLps(remainingForMinOrder)}</strong> en
+                      productos para activar el envío a domicilio.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="w-full h-2.5 rounded-full bg-white/90 overflow-hidden border border-[#D97706]/25">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#0D7A3A] to-[#16A34A] transition-all duration-300"
+                    style={{ width: `${minOrderProgressPct}%` }}
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onGoToCatalog}
+                  className="text-xs font-bold text-[#0D7A3A] underline hover:text-[#08351A]"
+                >
+                  + Seguir agregando productos del catálogo
+                </button>
+              </div>
+            )}
+
             <button
               type="submit"
               form="checkout-form"
-              disabled={submitting || authBusy}
+              disabled={submitting || authBusy || !meetsMinOrder}
               className="btn-gold w-full min-h-[54px] py-3.5 px-4 text-[#0A2E17] text-base font-bold rounded-2xl disabled:opacity-50 whitespace-nowrap"
             >
               {submitting
                 ? 'Enviando tu pedido...'
-                : user
-                  ? 'Confirmar mi pedido'
-                  : 'Entrar con Google y confirmar'}
+                : !meetsMinOrder
+                  ? `Agrega ${formatLps(remainingForMinOrder)} más para envío`
+                  : activeCustomerUid || user
+                    ? 'Confirmar mi pedido'
+                    : 'Entrar con Google y confirmar'}
             </button>
           </section>
         </>

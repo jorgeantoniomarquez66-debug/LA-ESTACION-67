@@ -21,8 +21,9 @@ export function QrInviteCard() {
   useEffect(() => {
     let active = true;
     QRCode.toDataURL(clientUrl, {
-      width: 340,
+      width: 1024,
       margin: 2,
+      errorCorrectionLevel: 'H',
       color: {
         dark: '#0A2E17',
         light: '#FFFFFF',
@@ -114,7 +115,7 @@ export function QrInviteCard() {
               <img
                 src={qrDataUrl}
                 alt="Código QR para registro y catálogo de clientes de Pulpería La Estación 67"
-                className="w-48 h-48 sm:w-52 sm:h-52 object-contain"
+                className="w-48 h-48 sm:w-52 sm:h-52 object-contain [image-rendering:pixelated]"
               />
             ) : (
               <div className="w-48 h-48 rounded-xl bg-[#F3EEDB] animate-pulse" />

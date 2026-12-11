@@ -172,6 +172,11 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidOptionalCustomerPhone(data) {
+      return !('customerPhone' in data)
+        || (data.customerPhone is string && data.customerPhone.size() <= 30);
+    }
+
     function isValidDeliveryOrder(data) {
       return data.keys().hasAll([
           'customerUid',
@@ -193,6 +198,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'customerUid',
           'customerName',
+          'customerPhone',
           'address',
           'orderType',
           'itemsSummary',
@@ -212,6 +218,7 @@ service cloud.firestore {
         && data.customerName is string
         && data.customerName.size() >= 1
         && data.customerName.size() <= 80
+        && isValidOptionalCustomerPhone(data)
         && data.address is string
         && data.address.size() >= 1
         && data.address.size() <= 160
@@ -316,7 +323,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['imageData', 'active', 'updatedAt'])
         && data.imageData is string
         && data.imageData.size() >= 20
-        && data.imageData.size() <= 120000
+        && data.imageData.size() <= 450000
         && data.imageData.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
         && data.active is bool
         && data.updatedAt is timestamp;
@@ -450,7 +457,7 @@ service cloud.firestore {
         && data.phone is string
         && data.phone.size() <= 30
         && data.address is string
-        && data.address.size() >= 1
+        && data.address.size() >= 0
         && data.address.size() <= 160
         && data.reference is string
         && data.reference.size() <= 160
@@ -495,6 +502,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'hideOutOfStock',
           'deliveryFee',
+          'minOrderForDelivery',
           'deliveryTimeLabel',
           'catalogMessage',
           'cartMessage',
@@ -502,6 +510,7 @@ service cloud.firestore {
         ])
         && (!('hideOutOfStock' in data) || data.hideOutOfStock is bool)
         && (!('deliveryFee' in data) || (data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 500))
+        && (!('minOrderForDelivery' in data) || (data.minOrderForDelivery is number && data.minOrderForDelivery >= 0 && data.minOrderForDelivery <= 10000))
         && (!('deliveryTimeLabel' in data) || (data.deliveryTimeLabel is string && data.deliveryTimeLabel.size() >= 1 && data.deliveryTimeLabel.size() <= 50))
         && (!('catalogMessage' in data) || (data.catalogMessage is string && data.catalogMessage.size() <= 160))
         && (!('cartMessage' in data) || (data.cartMessage is string && data.cartMessage.size() <= 160))
@@ -879,6 +888,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'hideOutOfStock',
               'deliveryFee',
+              'minOrderForDelivery',
               'deliveryTimeLabel',
               'catalogMessage',
               'cartMessage',

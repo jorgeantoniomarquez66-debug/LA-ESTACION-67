@@ -4,12 +4,12 @@ import {
   ChevronDown,
   ChevronUp,
   MapPin,
-  Phone,
+  MessageCircle,
   Search,
   ShoppingBag,
   Users,
 } from 'lucide-react';
-import { formatLps, type DeliveryOrder } from '../data/catalog';
+import { buildWhatsAppContactUrl, formatLps, type DeliveryOrder } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 
 function formatDateTime(ms: number): string {
@@ -29,7 +29,7 @@ interface CustomerHistoryDirectoryProps {
 
 export function CustomerHistoryDirectory({
   title = 'Clientes registrados e historial de compras',
-  subtitle = 'Toca cualquier cliente para ver la fecha, hora y el detalle de cada pedido realizado.',
+  subtitle = 'Cada cliente registrado aparece aquí con botón directo de WhatsApp para coordinar sus entregas.',
 }: CustomerHistoryDirectoryProps) {
   const { registeredCustomers, orders } = useStore();
   const [searchTerm, setSearchTerm] = useState('');
@@ -81,7 +81,7 @@ export function CustomerHistoryDirectory({
               type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar cliente, teléfono o casa..."
+              placeholder="Buscar cliente, WhatsApp o barrio..."
               aria-label="Buscar cliente registrado"
               className="w-full min-h-[40px] pl-9 pr-3 py-2 bg-white border border-[#D8D1BA] rounded-xl text-xs text-[#0A2E17] focus:border-[#0D7A3A] focus:outline-none"
             />
@@ -96,8 +96,8 @@ export function CustomerHistoryDirectory({
         <div className="p-8 text-center space-y-1.5">
           <p className="text-sm font-bold text-[#0A2E17]">Todavía no hay clientes registrados</p>
           <p className="text-xs text-[#355340]">
-            Cada cliente que cree su perfil al entrar a la tienda aparecerá aquí automáticamente con
-            su fecha, hora y compras.
+            Cada cliente que complete su registro al entrar con Google aparecerá aquí
+            automáticamente con su WhatsApp y Barrio o Colonia.
           </p>
         </div>
       ) : filteredCustomers.length === 0 ? (
@@ -113,21 +113,25 @@ export function CustomerHistoryDirectory({
               0,
             );
             const isExpanded = expandedUid === customer.uid;
+            const customerWaUrl = buildWhatsAppContactUrl(
+              customer.phone,
+              `Hola ${customer.fullName}, te saludamos de Pulpería La Estación 67 para coordinar tu entrega en ${customer.address || 'Barrio Naco'}.`,
+            );
 
             return (
               <li key={customer.uid} className="bg-[#FFFDF8]">
-                <button
-                  type="button"
-                  onClick={() => setExpandedUid(isExpanded ? null : customer.uid)}
-                  aria-expanded={isExpanded}
-                  className="w-full min-h-[68px] px-5 sm:px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-[#FEF9E7]/65 transition-colors"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
+                <div className="px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FEF9E7]/50 transition-colors">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedUid(isExpanded ? null : customer.uid)}
+                    aria-expanded={isExpanded}
+                    className="min-w-0 flex-1 text-left space-y-1"
+                  >
                     <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                       <p className="text-base font-bold text-[#0A2E17]">{customer.fullName}</p>
                       {customer.phone && (
                         <span className="inline-flex items-center gap-1 font-mono text-xs font-bold text-[#0D7A3A]">
-                          <Phone className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <MessageCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
                           {customer.phone}
                         </span>
                       )}
@@ -136,7 +140,7 @@ export function CustomerHistoryDirectory({
                     <p className="text-xs text-[#355340] flex items-center gap-1.5 truncate">
                       <MapPin className="w-3.5 h-3.5 text-[#0D7A3A] shrink-0" aria-hidden="true" />
                       <span className="truncate">
-                        {customer.address}
+                        {customer.address || 'Sin barrio registrado'}
                         {customer.reference ? ` · ${customer.reference}` : ''}
                       </span>
                     </p>
@@ -156,19 +160,37 @@ export function CustomerHistoryDirectory({
                         {formatLps(totalSpent)}
                       </span>
                     </div>
-                  </div>
+                  </button>
 
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#0D7A3A] shrink-0">
-                    <span className="hidden sm:inline">
-                      {isExpanded ? 'Ocultar historial' : 'Ver historial'}
-                    </span>
-                    {isExpanded ? (
-                      <ChevronUp className="w-5 h-5 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="w-5 h-5 shrink-0" aria-hidden="true" />
+                  <div className="flex items-center gap-2 shrink-0">
+                    {customerWaUrl && (
+                      <a
+                        href={customerWaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#16A34A] text-white text-xs font-bold rounded-xl hover:bg-[#15803D] shadow-xs transition-colors whitespace-nowrap"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        WhatsApp
+                      </a>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => setExpandedUid(isExpanded ? null : customer.uid)}
+                      aria-expanded={isExpanded}
+                      className="min-h-[40px] inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#DFD7BF] bg-white text-xs font-bold text-[#0D7A3A] hover:bg-[#FEF9E7] transition-colors whitespace-nowrap"
+                    >
+                      <span className="hidden sm:inline">
+                        {isExpanded ? 'Ocultar' : 'Historial'}
+                      </span>
+                      {isExpanded ? (
+                        <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      )}
+                    </button>
                   </div>
-                </button>
+                </div>
 
                 {isExpanded && (
                   <div className="px-5 sm:px-6 pb-5 pt-2 bg-[#F8F5EA] border-t border-[#ECE6D4] space-y-3">
@@ -188,53 +210,73 @@ export function CustomerHistoryDirectory({
                       </p>
                     ) : (
                       <ul className="space-y-2.5">
-                        {customerOrders.map((order) => (
-                          <li
-                            key={order.id}
-                            className="bg-white border border-[#E5DEC6] rounded-xl px-4 py-3 space-y-1.5"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#355340]">
-                                <span className="font-mono font-bold text-[#0A2E17] tabular-nums">
-                                  {formatDateTime(order.createdAtMs)}
-                                </span>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono text-[11px] text-[#5B6B60]">
-                                  #{order.id.slice(0, 10).toUpperCase()}
-                                </span>
-                                <span aria-hidden="true">·</span>
-                                <span
-                                  className={
-                                    order.status === 'entregado'
-                                      ? 'text-[#0D7A3A] font-bold'
+                        {customerOrders.map((order) => {
+                          const orderPhone = order.customerPhone || customer.phone || '';
+                          const orderWaUrl = buildWhatsAppContactUrl(
+                            orderPhone,
+                            `Hola ${order.customerName}, te saludamos de Pulpería La Estación 67 respecto a tu pedido #${order.id.slice(0, 8).toUpperCase()} (${order.itemsSummary}) por ${formatLps(order.total)} en ${order.address}.`,
+                          );
+                          return (
+                            <li
+                              key={order.id}
+                              className="bg-white border border-[#E5DEC6] rounded-xl px-4 py-3 space-y-1.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#355340]">
+                                  <span className="font-mono font-bold text-[#0A2E17] tabular-nums">
+                                    {formatDateTime(order.createdAtMs)}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono text-[11px] text-[#5B6B60]">
+                                    #{order.id.slice(0, 10).toUpperCase()}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span
+                                    className={
+                                      order.status === 'entregado'
+                                        ? 'text-[#0D7A3A] font-bold'
+                                        : order.status === 'cancelado'
+                                          ? 'text-[#C81E1E] font-bold'
+                                          : 'text-[#B45309] font-bold'
+                                    }
+                                  >
+                                    {order.status === 'entregado'
+                                      ? 'Entregado'
                                       : order.status === 'cancelado'
-                                        ? 'text-[#C81E1E] font-bold'
-                                        : 'text-[#B45309] font-bold'
-                                  }
-                                >
-                                  {order.status === 'entregado'
-                                    ? 'Entregado'
-                                    : order.status === 'cancelado'
-                                      ? 'Cancelado'
-                                      : 'Pendiente'}
+                                        ? 'Cancelado'
+                                        : 'Pendiente'}
+                                  </span>
+                                </div>
+
+                                <span className="font-mono text-sm font-bold text-[#0D7A3A] tabular-nums">
+                                  {formatLps(order.total)}
                                 </span>
                               </div>
 
-                              <span className="font-mono text-sm font-bold text-[#0D7A3A] tabular-nums">
-                                {formatLps(order.total)}
-                              </span>
-                            </div>
+                              <p className="text-sm font-bold text-[#0A2E17] leading-snug">
+                                {order.itemsSummary}
+                              </p>
 
-                            <p className="text-sm font-bold text-[#0A2E17] leading-snug">
-                              {order.itemsSummary}
-                            </p>
-
-                            <p className="text-xs text-[#5B6B60]">
-                              {order.itemCount} {order.itemCount === 1 ? 'unidad' : 'unidades'} ·{' '}
-                              {order.address}
-                            </p>
-                          </li>
-                        ))}
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                <p className="text-xs text-[#5B6B60]">
+                                  {order.itemCount} {order.itemCount === 1 ? 'unidad' : 'unidades'}{' '}
+                                  · {order.address}
+                                </p>
+                                {orderWaUrl && (
+                                  <a
+                                    href={orderWaUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#DCFCE7] border border-[#0D7A3A]/25 text-[11px] font-bold text-[#0D7A3A] hover:bg-[#BBF7D0] transition-colors whitespace-nowrap"
+                                  >
+                                    <MessageCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                    WhatsApp por entrega
+                                  </a>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
                   </div>

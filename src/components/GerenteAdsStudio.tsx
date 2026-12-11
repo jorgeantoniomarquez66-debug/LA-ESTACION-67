@@ -164,7 +164,7 @@ export function GerenteAdsStudio() {
     setPhotoBusy(true);
     setPhotoError('');
     try {
-      const compressed = await compressImageFileToDataUrl(file, 800);
+      const compressed = await compressImageFileToDataUrl(file, 1440);
       setPhotoPreview(compressed);
       setPhotoDirty(true);
     } catch (err) {
@@ -179,7 +179,7 @@ export function GerenteAdsStudio() {
     setPhotoBusy(true);
     setPhotoError('');
     try {
-      const compressed = captureVideoFrameToDataUrl(videoRef.current, 800);
+      const compressed = captureVideoFrameToDataUrl(videoRef.current, 1440);
       setPhotoPreview(compressed);
       setPhotoDirty(true);
       stopCamera();

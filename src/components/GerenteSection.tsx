@@ -257,10 +257,10 @@ export function GerenteSection({ onChangeRole }: GerenteSectionProps) {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF7F0] text-[#0A2E17]">
+    <div className="min-h-[100dvh] flex flex-col bg-[#FAF7F0] text-[#0A2E17]">
       {/* Dedicated Executive Gerente Header */}
-      <header className="sticky top-0 z-30 header-executive text-white">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-30 header-executive text-white pt-safe">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="inline-flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#DC2626] to-[#B91C1C] ring-1 ring-[#FDE047]/45 text-[#FDE047] flex items-center justify-center shrink-0 shadow-xs">
               <BarChart3 className="w-5 h-5" aria-hidden="true" />
@@ -288,7 +288,7 @@ export function GerenteSection({ onChangeRole }: GerenteSectionProps) {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
         <AdminAccessGate sectionTitle="Panel de Gerente" requiredRole="admin">
           <div className="space-y-6">
             {/* Organized 5-Tab Premium Gerente Navigation */}

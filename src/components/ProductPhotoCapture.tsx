@@ -56,7 +56,11 @@ export function ProductPhotoCapture({
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 1280 },
+          },
           audio: false,
         });
         if (cancelled) {
@@ -97,7 +101,7 @@ export function ProductPhotoCapture({
     setBusy(true);
     setErrorMsg('');
     try {
-      const compressed = await compressImageFileToDataUrl(file);
+      const compressed = await compressImageFileToDataUrl(file, 1000);
       onChange(compressed);
     } catch (err) {
       setErrorMsg(
@@ -113,7 +117,7 @@ export function ProductPhotoCapture({
     setBusy(true);
     setErrorMsg('');
     try {
-      const dataUrl = captureVideoFrameToDataUrl(videoRef.current);
+      const dataUrl = captureVideoFrameToDataUrl(videoRef.current, 1000);
       onChange(dataUrl);
       stopCamera();
     } catch (err) {

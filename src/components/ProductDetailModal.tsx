@@ -50,11 +50,11 @@ export function ProductDetailModal({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-lg bg-[#FFFDF9] rounded-t-3xl sm:rounded-3xl shadow-[0_28px_60px_-18px_rgba(4,20,10,0.55)] overflow-hidden max-h-[92vh] flex flex-col ring-1 ring-[#FDE047]/30"
+        className="w-full sm:max-w-md bg-[#FFFDF9] rounded-t-3xl sm:rounded-3xl shadow-[0_28px_60px_-18px_rgba(4,20,10,0.55)] overflow-hidden max-h-[92dvh] flex flex-col ring-1 ring-[#FDE047]/30"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Large Full-Bleed Gallery Showcase */}
-        <div className="relative w-full aspect-[4/3] sm:aspect-square max-h-[380px] bg-gradient-to-b from-[#FAF5E6] via-[#FFFDF9] to-[#F1FAF3] flex items-center justify-center overflow-hidden shrink-0 border-b border-[#0A2E17]/8">
+        {/* Crisp 1:1 Square Product Showcase */}
+        <div className="relative w-full aspect-square max-h-[340px] sm:max-h-[380px] bg-gradient-to-b from-[#FAF5E6] via-[#FFFDF9] to-[#F1FAF3] flex items-center justify-center overflow-hidden shrink-0 border-b border-[#0A2E17]/10">
           <span
             aria-hidden="true"
             className="sm:hidden absolute top-2.5 left-1/2 -translate-x-1/2 z-10 w-10 h-1 rounded-full bg-[#0A2E17]/20"
@@ -64,7 +64,9 @@ export function ProductDetailModal({
             <img
               src={photoUrl}
               alt={product.name}
-              className="w-full h-full object-cover"
+              decoding="async"
+              draggable={false}
+              className="w-full h-full object-cover object-center"
             />
           ) : (
             <ProductArtwork
@@ -128,7 +130,7 @@ export function ProductDetailModal({
         </div>
 
         {/* Contiguous Touch-Friendly Purchase Footer */}
-        <div className="p-4 sm:p-5 bg-[#FFFDF9] border-t border-[#E5DEC9]">
+        <div className="p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-5 bg-[#FFFDF9] border-t border-[#E5DEC9]">
           {qtyInCart > 0 ? (
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <div className="flex items-center justify-between gap-2 bg-[#ECFDF5] border border-[#0E9F4A]/30 rounded-2xl p-1.5 sm:w-44 shrink-0">

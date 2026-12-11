@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowLeft, MapPin } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { MapPin } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { formatDeliveryFee } from './data/catalog';
@@ -10,55 +10,52 @@ import { ProfileSection } from './components/ProfileSection';
 import { CustomerRegistrationSection } from './components/CustomerRegistrationSection';
 import { CajaLocalSection } from './components/CajaLocalSection';
 import { GerenteSection } from './components/GerenteSection';
-import { RoleSelectorLanding, type AppPortal } from './components/RoleSelectorLanding';
+import { StaffAccessModal } from './components/StaffAccessModal';
 import { CartDrawer } from './components/CartDrawer';
 import { ToastStack } from './components/ToastStack';
 
-interface InitialRouteState {
-  portal: AppPortal;
-  clientLocked: boolean;
-}
+type ActivePortal = 'cliente' | 'vendedor' | 'gerente';
 
-function getInitialRouteFromUrl(): InitialRouteState {
+function getInitialPortalFromUrl(): ActivePortal {
   if (typeof window === 'undefined') {
-    return { portal: 'selector', clientLocked: false };
+    return 'cliente';
   }
   const params = new URLSearchParams(window.location.search);
   const modo = params.get('modo');
-  const registro = params.get('registro');
 
-  if (modo === 'cliente' || registro === 'cliente') {
-    return { portal: 'cliente', clientLocked: true };
-  }
-  if (modo === 'vendedor') {
-    return { portal: 'vendedor', clientLocked: false };
-  }
-  if (modo === 'gerente') {
-    return { portal: 'gerente', clientLocked: false };
-  }
-  return { portal: 'selector', clientLocked: false };
+  if (modo === 'vendedor') return 'vendedor';
+  if (modo === 'gerente') return 'gerente';
+  return 'cliente';
 }
 
 function StoreShell() {
-  const { authReady, customerProfile, customerProfileLoaded, cartItemCount, storeSettings } =
-    useStore();
-  const [initialRoute] = useState<InitialRouteState>(getInitialRouteFromUrl);
-  const [portal, setPortal] = useState<AppPortal>(initialRoute.portal);
-  const [clientLocked] = useState<boolean>(initialRoute.clientLocked);
+  const {
+    authReady,
+    activeCustomerUid,
+    customerProfile,
+    customerProfileLoaded,
+    cartItemCount,
+    storeSettings,
+  } = useStore();
+
+  const [portal, setPortal] = useState<ActivePortal>(getInitialPortalFromUrl);
   const [registeredInSession, setRegisteredInSession] = useState(false);
-
   const [activeTab, setActiveTab] = useState<ActiveTab>('catalogo');
+  const [staffModalOpen, setStaffModalOpen] = useState(false);
 
-  function handleSelectPortal(next: 'cliente' | 'vendedor' | 'gerente') {
+  const welcomeTapTimesRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    if (!activeCustomerUid) {
+      setRegisteredInSession(false);
+    }
+  }, [activeCustomerUid]);
+
+  function handleSelectPortal(next: ActivePortal) {
     setPortal(next);
     if (next === 'cliente') {
       setActiveTab('catalogo');
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-
-  function handleBackToSelector() {
-    setPortal('selector');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -67,82 +64,124 @@ function StoreShell() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  // 1. Root role launcher (only when no ?modo= param was provided)
-  if (portal === 'selector') {
-    return (
-      <>
-        <RoleSelectorLanding onSelectRole={handleSelectPortal} />
-        <ToastStack />
-      </>
-    );
+  function handleWelcomeBrandTap() {
+    const now = Date.now();
+    const recent = welcomeTapTimesRef.current.filter((t) => now - t < 2400);
+    recent.push(now);
+    welcomeTapTimesRef.current = recent;
+
+    if (recent.length >= 5) {
+      welcomeTapTimesRef.current = [];
+      setStaffModalOpen(true);
+    }
   }
 
-  // 2. Strictly separate Vendedor Local (POS) workspace
+  // 1. Vendedor Local (POS) workspace (only opened via hidden 5-tap access or ?modo=vendedor)
   if (portal === 'vendedor') {
     return (
       <>
-        <CajaLocalSection onChangeRole={handleBackToSelector} />
+        <CajaLocalSection onChangeRole={() => setStaffModalOpen(true)} />
+        <StaffAccessModal
+          open={staffModalOpen}
+          currentPortal={portal}
+          onSelectPortal={handleSelectPortal}
+          onClose={() => setStaffModalOpen(false)}
+        />
         <ToastStack />
       </>
     );
   }
 
-  // 3. Strictly separate Gerente (Owner) workspace
+  // 2. Gerente (Owner) workspace (only opened via hidden 5-tap access or ?modo=gerente)
   if (portal === 'gerente') {
     return (
       <>
-        <GerenteSection onChangeRole={handleBackToSelector} />
+        <GerenteSection onChangeRole={() => setStaffModalOpen(true)} />
+        <StaffAccessModal
+          open={staffModalOpen}
+          currentPortal={portal}
+          onSelectPortal={handleSelectPortal}
+          onClose={() => setStaffModalOpen(false)}
+        />
         <ToastStack />
       </>
     );
   }
 
-  // 4. Ultra-simple CLIENTE workspace:
-  // Always verify auth & profile readiness first so returning customers skip registration smoothly.
+  // 3. Default 100% Client-First Storefront Experience
   if (!authReady || !customerProfileLoaded) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#FAF7F0] text-[#0A2E17] p-6">
-        <div className="surface-card rounded-3xl px-8 py-7 text-center space-y-2">
+      <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-[#FAF7F0] text-[#0A2E17] px-4 py-6">
+        <div className="surface-card w-full max-w-xs rounded-3xl px-8 py-7 text-center space-y-2">
           <p className="font-display text-xl font-bold text-[#0D7A3A]">Pulpería La Estación 67</p>
-          <p className="text-sm text-[#3A5643]">Cargando tienda...</p>
+          <p className="text-sm text-[#3A5643]">Conectando tienda en línea...</p>
         </div>
         <ToastStack />
       </div>
     );
   }
 
-  // Mandatory ONE-TIME registration for any new customer before entering the catalog
-  const mustRegisterFirst = !customerProfile && !registeredInSession;
+  // Mandatory ONE-TIME Google verification + 3-field registration (Nombre Completo, WhatsApp, Barrio o Colonia)
+  const hasCompleteProfile = Boolean(
+    activeCustomerUid &&
+      customerProfile &&
+      customerProfile.fullName.trim().length > 0 &&
+      customerProfile.phone.trim().length > 0 &&
+      customerProfile.address.trim().length > 0,
+  );
+  const mustRegisterFirst = !hasCompleteProfile && !registeredInSession;
   if (mustRegisterFirst) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#FAF7F0] text-[#0A2E17]">
-        <header className="header-emerald text-white">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 min-w-0">
+      <div className="min-h-[100dvh] flex flex-col bg-[#FAF7F0] text-[#0A2E17]">
+        <header className="header-emerald text-white pt-safe">
+          <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={handleWelcomeBrandTap}
+              className="inline-flex items-center gap-2.5 min-w-0 text-left select-none"
+            >
+              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white/10 ring-1 ring-[#FDE047]/45 flex items-center justify-center shrink-0">
+                <svg viewBox="0 0 38 38" className="w-6 h-6 sm:w-7 sm:h-7" fill="none" aria-hidden="true">
+                  <path
+                    d="M7 16h24v15a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V16Z"
+                    fill="#FFFDF5"
+                    stroke="#0A2E17"
+                    strokeWidth="2.2"
+                  />
+                  <path
+                    d="M5 16 8.5 7h21L33 16c0 2.2-1.8 3.5-3.5 3.5S26 18.2 26 16c0 2.2-1.8 3.5-3.5 3.5S19 18.2 19 16c0 2.2-1.8 3.5-3.5 3.5S12 18.2 12 16c0 2.2-1.8 3.5-3.5 3.5S5 18.2 5 16Z"
+                    fill="#FDE047"
+                    stroke="#0A2E17"
+                    strokeWidth="2.1"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M13 7h5l-0.8 9h-5L13 7Z M25 7h-5l0.8 9h5L25 7Z" fill="#C81E1E" />
+                  <rect
+                    x="15"
+                    y="23"
+                    width="8"
+                    height="10"
+                    rx="1.5"
+                    fill="#0E9F4A"
+                    stroke="#0A2E17"
+                    strokeWidth="2"
+                  />
+                </svg>
+              </span>
               <span className="font-display text-base sm:text-xl font-bold truncate">
                 <span className="text-[#FDE047]">Pulpería</span> La Estación 67
               </span>
-            </div>
-            <div className="flex items-center gap-3 shrink-0">
-              <span className="hidden sm:inline-flex text-xs font-semibold text-[#FEF08A] items-center gap-1">
-                <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-                Barrio Naco, Cortés
-              </span>
-              {!clientLocked && (
-                <button
-                  type="button"
-                  onClick={handleBackToSelector}
-                  className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-bold rounded-xl transition-colors whitespace-nowrap"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                  Cambiar perfil
-                </button>
-              )}
-            </div>
+            </button>
+
+            <span className="inline-flex text-xs font-semibold text-[#FEF08A] items-center gap-1 shrink-0">
+              <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Barrio Naco, Cortés</span>
+              <span className="sm:hidden">Barrio Naco</span>
+            </span>
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] flex items-center justify-center">
           <CustomerRegistrationSection
             lockedGate
             onRegistered={() => {
@@ -156,20 +195,28 @@ function StoreShell() {
             }}
           />
         </main>
+
+        <StaffAccessModal
+          open={staffModalOpen}
+          currentPortal={portal}
+          onSelectPortal={handleSelectPortal}
+          onClose={() => setStaffModalOpen(false)}
+        />
         <ToastStack />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF7F0] text-[#0A2E17]">
+    <div className="min-h-[100dvh] flex flex-col bg-[#FAF7F0] text-[#0A2E17]">
       <TopBar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         cartItemCount={cartItemCount}
+        onSecretBrandTap={() => setStaffModalOpen(true)}
       />
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-5 pb-24 md:py-8">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] md:py-8">
         {activeTab === 'catalogo' && (
           <CatalogSection onOpenCart={() => handleSelectTab('carrito')} />
         )}
@@ -188,7 +235,7 @@ function StoreShell() {
       </main>
 
       <footer className="hidden md:block bg-gradient-to-r from-[#072613] via-[#0B3D1F] to-[#0D5B2B] text-white mt-10 border-t border-[#FDE047]/35">
-        <div className="max-w-6xl mx-auto px-6 lg:px-8 py-6 flex items-center justify-between gap-4 text-sm">
+        <div className="w-full max-w-6xl mx-auto px-6 lg:px-8 py-6 flex items-center justify-between gap-4 text-sm">
           <div>
             <p className="font-display text-base font-bold text-[#FDE047]">
               Pulpería La Estación 67
@@ -201,15 +248,9 @@ function StoreShell() {
               ({storeSettings.deliveryTimeLabel})
             </p>
           </div>
-          {!clientLocked && (
-            <button
-              type="button"
-              onClick={handleBackToSelector}
-              className="text-xs font-bold text-[#FDE047] hover:text-white transition-colors whitespace-nowrap"
-            >
-              Cambiar perfil
-            </button>
-          )}
+          <p className="text-xs font-medium text-[#FEF08A]/90 shrink-0">
+            Pedidos en línea · Entrega a domicilio
+          </p>
         </div>
       </footer>
 
@@ -219,6 +260,12 @@ function StoreShell() {
         onSelectTab={handleSelectTab}
       />
 
+      <StaffAccessModal
+        open={staffModalOpen}
+        currentPortal={portal}
+        onSelectPortal={handleSelectPortal}
+        onClose={() => setStaffModalOpen(false)}
+      />
       <ToastStack />
     </div>
   );

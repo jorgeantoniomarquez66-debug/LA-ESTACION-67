@@ -39,6 +39,8 @@ import {
   DEFAULT_STORE_SETTINGS,
   INITIAL_PRODUCTS,
   SNACK_PRODUCTS,
+  formatLps,
+  formatWhatsAppPhone,
   makeCategorySlug,
   makeSafeDocId,
   sanitizeText,
@@ -122,6 +124,7 @@ export interface PosTicketItem {
 
 export interface UpdateStoreSettingsInput {
   deliveryFee: number;
+  minOrderForDelivery: number;
   deliveryTimeLabel: string;
   catalogMessage: string;
   cartMessage: string;
@@ -130,6 +133,7 @@ export interface UpdateStoreSettingsInput {
 interface StoreContextValue {
   authReady: boolean;
   user: User | null;
+  activeCustomerUid: string | null;
   isAdmin: boolean;
   isVendor: boolean;
   isStaff: boolean;
@@ -176,7 +180,7 @@ interface StoreContextValue {
     fullName: string;
     phone: string;
     address: string;
-    reference: string;
+    reference?: string;
   }) => Promise<boolean>;
   placeCatalogOrder: (customerName: string, address: string) => Promise<DeliveryOrder | null>;
   placeBeerOrder: (
@@ -287,6 +291,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
 
   const isStaff = isAdmin || isVendor;
+  const activeCustomerUid = user?.uid ?? null;
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
@@ -399,6 +404,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               typeof data.deliveryFee === 'number' && !Number.isNaN(data.deliveryFee) && data.deliveryFee >= 0
                 ? Number(data.deliveryFee)
                 : DEFAULT_STORE_SETTINGS.deliveryFee,
+            minOrderForDelivery:
+              typeof data.minOrderForDelivery === 'number' &&
+              !Number.isNaN(data.minOrderForDelivery) &&
+              data.minOrderForDelivery >= 0
+                ? Number(data.minOrderForDelivery)
+                : DEFAULT_STORE_SETTINGS.minOrderForDelivery,
             deliveryTimeLabel:
               typeof data.deliveryTimeLabel === 'string' && data.deliveryTimeLabel.trim().length > 0
                 ? data.deliveryTimeLabel.trim()
@@ -597,23 +608,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return unsubscribe;
   }, [authReady, isAdmin]);
 
-  // Own customer profile subscription (PII scoped to signed-in user)
+  // Own customer profile subscription (works for both Google Auth and Phone-registered customers)
   const userUid = user?.uid ?? null;
   useEffect(() => {
     if (!authReady) {
       setCustomerProfileLoaded(false);
       return;
     }
-    if (!userUid) {
+    if (!activeCustomerUid) {
       setCustomerProfile(null);
       setCustomerProfileLoaded(true);
       return;
     }
 
     setCustomerProfileLoaded(false);
-    const path = `customers/${userUid}`;
+    const path = `customers/${activeCustomerUid}`;
     const unsubscribe = onSnapshot(
-      doc(db, 'customers', userUid),
+      doc(db, 'customers', activeCustomerUid),
       (snap) => {
         if (!snap.exists()) {
           setCustomerProfile(null);
@@ -622,7 +633,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         const data = snap.data();
         setCustomerProfile({
-          uid: String(data.uid ?? userUid),
+          uid: String(data.uid ?? activeCustomerUid),
           fullName: String(data.fullName ?? ''),
           phone: String(data.phone ?? ''),
           address: String(data.address ?? ''),
@@ -639,9 +650,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     );
 
     return unsubscribe;
-  }, [authReady, userUid]);
+  }, [authReady, activeCustomerUid]);
 
-  // Scoped Orders subscription (customer sees own, vendor & admin see all)
+  // Scoped Orders subscription (Staff sees all in real-time; Verified Google/Phone customer sees own)
   useEffect(() => {
     if (!authReady || !userUid) {
       setOrders([]);
@@ -662,6 +673,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             id: docSnap.id,
             customerUid: String(data.customerUid ?? ''),
             customerName: String(data.customerName ?? ''),
+            customerPhone: typeof data.customerPhone === 'string' ? data.customerPhone : undefined,
             address: String(data.address ?? ''),
             orderType: data.orderType === 'cerveza' ? 'cerveza' : 'catalogo',
             itemsSummary: String(data.itemsSummary ?? ''),
@@ -929,9 +941,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [notify]);
 
   const logout = useCallback(async () => {
-    await signOutUser();
+    if (user) {
+      await signOutUser();
+    }
+    setCustomerProfile(null);
+    setOrders([]);
     notify('info', 'Sesión cerrada');
-  }, [notify]);
+  }, [user, notify]);
 
   const addToCart = useCallback(
     (product: Product) => {
@@ -1013,6 +1029,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!user || !isAdmin) return false;
       const feeNum = Math.round((Number(input.deliveryFee) || 0) * 100) / 100;
       const deliveryFee = Math.max(0, Math.min(500, feeNum));
+      const minOrderNum = Math.round((Number(input.minOrderForDelivery) || 0) * 100) / 100;
+      const minOrderForDelivery = Math.max(0, Math.min(10000, minOrderNum));
       const deliveryTimeLabel = sanitizeText(input.deliveryTimeLabel, 50);
       const catalogMessage = sanitizeText(input.catalogMessage || '', 160);
       const cartMessage = sanitizeText(input.cartMessage || '', 160);
@@ -1028,6 +1046,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           {
             hideOutOfStock: storeSettings.hideOutOfStock,
             deliveryFee,
+            minOrderForDelivery,
             deliveryTimeLabel,
             catalogMessage,
             cartMessage,
@@ -1038,9 +1057,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         notify(
           'success',
           'Configuración de envíos y mensajes guardada',
-          deliveryFee <= 0
-            ? `Envío gratis · ${deliveryTimeLabel}`
-            : `Envío Lps ${deliveryFee} · ${deliveryTimeLabel}`,
+          `${deliveryFee <= 0 ? 'Envío gratis' : `Envío Lps ${deliveryFee}`} · ${
+            minOrderForDelivery > 0 ? `Mínimo Lps ${minOrderForDelivery}` : 'Sin mínimo'
+          } · ${deliveryTimeLabel}`,
         );
         return true;
       } catch (error) {
@@ -1055,54 +1074,73 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       fullName: string;
       phone: string;
       address: string;
-      reference: string;
+      reference?: string;
     }): Promise<boolean> => {
-      let activeUser = user;
-      if (!activeUser) {
-        activeUser = await loginWithGoogle();
-        if (!activeUser) return false;
+      let targetUid = activeCustomerUid;
+      if (!targetUid) {
+        const signedIn = await loginWithGoogle();
+        if (!signedIn) return false;
+        targetUid = signedIn.uid;
       }
 
-      const fullName = sanitizeText(input.fullName || activeUser.displayName || 'Cliente', 80);
-      const phone = sanitizeText(input.phone, 30);
-      const address = sanitizeText(input.address, 160);
-      const reference = sanitizeText(input.reference, 160);
+      const fullName = sanitizeText(input.fullName || user?.displayName || '', 80);
+      const formattedPhone = formatWhatsAppPhone(input.phone, '504');
+      const address = sanitizeText(input.address || '', 160);
+      const reference = sanitizeText(input.reference ?? customerProfile?.reference ?? '', 160);
 
-      if (!address) {
-        notify('error', 'Falta tu dirección', 'Escribe tu bloque y número de casa.');
+      if (!fullName) {
+        notify('error', 'Falta tu nombre completo', 'Escribe tu nombre completo para registrarte.');
         return false;
       }
 
-      const path = `customers/${activeUser.uid}`;
+      if (!formattedPhone) {
+        notify(
+          'error',
+          'Número de WhatsApp inválido',
+          'Ingresa tus 8 dígitos de Honduras (ej. 9988-7766) para poder coordinar tu entrega.',
+        );
+        return false;
+      }
+
+      if (!address) {
+        notify(
+          'error',
+          'Falta tu Barrio o Colonia',
+          'Escribe tu barrio o colonia para llevar tus pedidos rápido.',
+        );
+        return false;
+      }
+
+      const path = `customers/${targetUid}`;
       try {
-        const ref = doc(db, 'customers', activeUser.uid);
+        const ref = doc(db, 'customers', targetUid);
         const existingSnap = await getDoc(ref);
         if (existingSnap.exists()) {
           await updateDoc(ref, {
             fullName,
-            phone,
+            phone: formattedPhone,
             address,
             reference,
             updatedAt: serverTimestamp(),
           });
         } else {
           await setDoc(ref, {
-            uid: activeUser.uid,
+            uid: targetUid,
             fullName,
-            phone,
+            phone: formattedPhone,
             address,
             reference,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
         }
-        notify('success', '¡Registro completado!', 'Tus datos quedarán listos para tus próximos pedidos.');
+        notify('success', '¡Registro guardado!', 'Tus datos quedaron respaldados para tus envíos.');
         return true;
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, path);
       }
     },
-    [user, loginWithGoogle, notify],
+    [activeCustomerUid, user, customerProfile, loginWithGoogle, notify],
   );
 
   const seedInitialCatalog = useCallback(async () => {
@@ -1181,19 +1219,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return null;
       }
 
-      let activeUser = user;
-      if (!activeUser) {
-        activeUser = await loginWithGoogle();
-        if (!activeUser) return null;
+      let customerUid = activeCustomerUid;
+      let fallbackName = user?.displayName || '';
+      if (!customerUid) {
+        const signedIn = await loginWithGoogle();
+        if (!signedIn) return null;
+        customerUid = signedIn.uid;
+        fallbackName = signedIn.displayName || '';
       }
 
       const customerName = sanitizeText(
-        rawName || customerProfile?.fullName || activeUser.displayName || 'Cliente',
+        rawName || customerProfile?.fullName || fallbackName || 'Cliente',
         80,
       );
       const address = sanitizeText(rawAddress || customerProfile?.address || '', 160);
       if (!address) {
-        notify('error', 'Falta la dirección', 'Ingresa tu bloque y número de casa en Naco.');
+        notify('error', 'Falta la dirección de entrega', 'Indica dónde entregaremos tu pedido.');
         return null;
       }
 
@@ -1205,6 +1246,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         (sum, entry) => sum + entry.product.price * entry.quantity,
         0,
       );
+
+      if (storeSettings.minOrderForDelivery > 0 && subtotal < storeSettings.minOrderForDelivery) {
+        const remaining = storeSettings.minOrderForDelivery - subtotal;
+        notify(
+          'error',
+          `Compra mínima de ${formatLps(storeSettings.minOrderForDelivery)} para envío`,
+          `Agrega ${formatLps(remaining)} más en productos para activar tu envío a domicilio.`,
+        );
+        return null;
+      }
+
+      const customerPhone = sanitizeText(customerProfile?.phone || '', 30);
       const deliveryFee = storeSettings.deliveryFee;
       const total = subtotal + deliveryFee;
       const includesFreePanTostado = false;
@@ -1218,8 +1271,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       try {
         await setDoc(doc(db, 'orders', orderId), {
-          customerUid: activeUser.uid,
+          customerUid,
           customerName,
+          customerPhone,
           address,
           orderType: 'catalogo',
           itemsSummary,
@@ -1235,13 +1289,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           updatedAt: serverTimestamp(),
         });
 
+        // Save delivery address silently into profile if not saved yet
+        if (customerProfile && !customerProfile.address && address) {
+          try {
+            await updateDoc(doc(db, 'customers', customerUid), {
+              fullName: customerProfile.fullName || customerName,
+              phone: customerProfile.phone || '',
+              address,
+              reference: customerProfile.reference || '',
+              updatedAt: serverTimestamp(),
+            });
+          } catch {
+            // Non-blocking convenience update
+          }
+        }
+
         clearCart();
-        notify('success', 'Pedido confirmado', 'Lo estamos preparando para enviarlo en moto.');
+        notify('success', 'Pedido enviado al instante', 'Lo estamos preparando para enviarlo en moto.');
 
         return {
           id: orderId,
-          customerUid: activeUser.uid,
+          customerUid,
           customerName,
+          customerPhone,
           address,
           orderType: 'catalogo',
           itemsSummary,
@@ -1259,7 +1329,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         handleFirestoreError(error, OperationType.CREATE, path);
       }
     },
-    [cart, user, customerProfile, storeSettings.deliveryFee, loginWithGoogle, clearCart, notify],
+    [
+      cart,
+      activeCustomerUid,
+      user,
+      customerProfile,
+      storeSettings.deliveryFee,
+      storeSettings.minOrderForDelivery,
+      loginWithGoogle,
+      clearCart,
+      notify,
+    ],
   );
 
   const placeBeerOrder = useCallback(
@@ -1271,27 +1351,45 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       withDelivery: boolean,
     ): Promise<DeliveryOrder | null> => {
       const safeQty = Math.max(1, Math.min(10, Math.floor(quantity)));
-      let activeUser = user;
-      if (!activeUser) {
-        activeUser = await loginWithGoogle();
-        if (!activeUser) return null;
+      let customerUid = activeCustomerUid;
+      let fallbackName = user?.displayName || '';
+      if (!customerUid) {
+        const signedIn = await loginWithGoogle();
+        if (!signedIn) return null;
+        customerUid = signedIn.uid;
+        fallbackName = signedIn.displayName || '';
       }
 
       const customerName = sanitizeText(
-        rawName || customerProfile?.fullName || activeUser.displayName || 'Cliente',
+        rawName || customerProfile?.fullName || fallbackName || 'Cliente',
         80,
       );
+      const customerPhone = sanitizeText(customerProfile?.phone || '', 30);
       const resolvedAddr = rawAddress.trim() || customerProfile?.address || '';
       const address = sanitizeText(
         withDelivery ? resolvedAddr : 'Retiro en tienda — La Estación 67',
         160,
       );
       if (withDelivery && !resolvedAddr) {
-        notify('error', 'Falta tu dirección', 'Escribe tu bloque y casa para el envío.');
+        notify('error', 'Falta tu dirección', 'Escribe dónde entregaremos tu pedido.');
         return null;
       }
 
       const subtotal = beer.price * safeQty;
+      if (
+        withDelivery &&
+        storeSettings.minOrderForDelivery > 0 &&
+        subtotal < storeSettings.minOrderForDelivery
+      ) {
+        const remaining = storeSettings.minOrderForDelivery - subtotal;
+        notify(
+          'error',
+          `Compra mínima de ${formatLps(storeSettings.minOrderForDelivery)} para envío`,
+          `Agrega ${formatLps(remaining)} más o selecciona retiro en tienda.`,
+        );
+        return null;
+      }
+
       const deliveryFee = withDelivery ? storeSettings.deliveryFee : 0;
       const total = subtotal + deliveryFee;
       const itemsSummary = sanitizeText(`${safeQty}x ${beer.name} (Apartado Cerveza)`, 400);
@@ -1301,8 +1399,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       try {
         await setDoc(doc(db, 'orders', orderId), {
-          customerUid: activeUser.uid,
+          customerUid,
           customerName,
+          customerPhone,
           address,
           orderType: 'cerveza',
           itemsSummary,
@@ -1322,8 +1421,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
         return {
           id: orderId,
-          customerUid: activeUser.uid,
+          customerUid,
           customerName,
+          customerPhone,
           address,
           orderType: 'cerveza',
           itemsSummary,
@@ -1341,7 +1441,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         handleFirestoreError(error, OperationType.CREATE, path);
       }
     },
-    [user, customerProfile, storeSettings.deliveryFee, loginWithGoogle, notify],
+    [
+      activeCustomerUid,
+      user,
+      customerProfile,
+      storeSettings.deliveryFee,
+      storeSettings.minOrderForDelivery,
+      loginWithGoogle,
+      notify,
+    ],
   );
 
   // Multi-item POS Ticket Sale (for Vendedor Local & Owner)
@@ -2158,6 +2266,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     () => ({
       authReady,
       user,
+      activeCustomerUid,
       isAdmin,
       isVendor,
       isStaff,
@@ -2229,6 +2338,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [
       authReady,
       user,
+      activeCustomerUid,
       isAdmin,
       isVendor,
       isStaff,

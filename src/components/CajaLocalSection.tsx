@@ -6,6 +6,7 @@ import {
   Camera,
   CameraOff,
   Check,
+  MessageCircle,
   Minus,
   Plus,
   Printer,
@@ -17,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildWhatsAppContactUrl,
   formatLps,
   type DeliveryOrder,
   type PrintableReceipt,
@@ -99,6 +101,14 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
     () => orders.filter((o) => o.status === 'pendiente'),
     [orders],
   );
+
+  const customerPhoneByUid = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of registeredCustomers) {
+      if (c.phone) map.set(c.uid, c.phone);
+    }
+    return map;
+  }, [registeredCustomers]);
 
   const ticketTotal = useMemo(
     () => ticketItems.reduce((sum, item) => sum + item.product.price * item.quantity, 0),
@@ -369,10 +379,10 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF7F0] text-[#0A2E17]">
+    <div className="min-h-[100dvh] flex flex-col bg-[#FAF7F0] text-[#0A2E17]">
       {/* Dedicated Vendedor Local Executive Header */}
-      <header className="sticky top-0 z-30 header-executive text-white">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-30 header-executive text-white pt-safe">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="inline-flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FEF08A] to-[#FACC15] text-[#0A2E17] flex items-center justify-center shrink-0 shadow-xs">
               <ScanBarcode className="w-5 h-5" aria-hidden="true" />
@@ -403,7 +413,7 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
         <AdminAccessGate sectionTitle="Panel Vendedor Local (POS)" requiredRole="staff">
           <div className="space-y-6">
             {/* Organized 3-Tab Vendedor Navigation */}
@@ -820,6 +830,12 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
               <div className="divide-y divide-[#ECE6D4]">
                 {pendingOrders.map((order) => {
                   const isBusy = busyOrderId === order.id;
+                  const orderPhone =
+                    order.customerPhone || customerPhoneByUid.get(order.customerUid) || '';
+                  const whatsappUrl = buildWhatsAppContactUrl(
+                    orderPhone,
+                    `Hola ${order.customerName}, te saludamos de Pulpería La Estación 67. Te escribimos para coordinar la entrega de tu pedido #${order.id.slice(0, 8).toUpperCase()} (${order.itemsSummary}) por ${formatLps(order.total)} en ${order.address}.`,
+                  );
                   return (
                     <article key={order.id} className="py-5 first:pt-1 last:pb-0 space-y-3">
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -828,6 +844,14 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
                             <span className="font-bold text-[#0A2E17] text-base">
                               {order.customerName}
                             </span>
+                            {orderPhone && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono font-bold text-[#0D7A3A]">
+                                  {orderPhone}
+                                </span>
+                              </>
+                            )}
                             <span aria-hidden="true">·</span>
                             <span className="font-semibold text-[#0D7A3A]">
                               {order.orderType === 'cerveza' ? 'Apartado Cerveza' : 'Catálogo'}
@@ -851,6 +875,17 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
                       <p className="text-sm font-medium text-[#0A2E17]">{order.itemsSummary}</p>
 
                       <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                        {whatsappUrl && (
+                          <a
+                            href={whatsappUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 bg-[#16A34A] text-white text-xs font-bold rounded-xl hover:bg-[#15803D] shadow-xs transition-colors whitespace-nowrap"
+                          >
+                            <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            WhatsApp al cliente
+                          </a>
+                        )}
                         <button
                           type="button"
                           disabled={isBusy}

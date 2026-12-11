@@ -118,6 +118,12 @@
           "minLength": 1,
           "maxLength": 80
         },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30,
+          "description": "Registered customer WhatsApp phone for coordinating delivery"
+        },
         "address": {
           "type": "string",
           "minLength": 1,
@@ -281,7 +287,7 @@
         },
         "address": {
           "type": "string",
-          "minLength": 1,
+          "minLength": 0,
           "maxLength": 160
         },
         "reference": {
@@ -367,6 +373,10 @@
           "type": "number",
           "description": "Moto delivery fee in Lps (0 means free delivery)"
         },
+        "minOrderForDelivery": {
+          "type": "number",
+          "description": "Minimum purchase subtotal in Lps required to request moto delivery (0 disables minimum)"
+        },
         "deliveryTimeLabel": {
           "type": "string",
           "minLength": 1,
@@ -400,8 +410,8 @@
         "imageData": {
           "type": "string",
           "minLength": 20,
-          "maxLength": 120000,
-          "description": "Compressed base64 JPEG/PNG/WebP data URL"
+          "maxLength": 450000,
+          "description": "Compressed high-clarity base64 WebP/JPEG/PNG data URL"
         },
         "active": {
           "type": "boolean",
@@ -542,7 +552,7 @@
         "imageData": {
           "type": "string",
           "minLength": 20,
-          "maxLength": 120000
+          "maxLength": 450000
         },
         "active": {
           "type": "boolean"

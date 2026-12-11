@@ -1,12 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Bike, Clock, MessageSquareText, Save } from 'lucide-react';
-import { formatDeliveryFee } from '../data/catalog';
+import { Bike, Clock, MessageSquareText, Save, ShoppingBag } from 'lucide-react';
+import { formatDeliveryFee, formatLps } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 
 export function GerenteStoreSettingsCard() {
   const { storeSettings, updateStoreSettings } = useStore();
 
   const [deliveryFee, setDeliveryFee] = useState(String(storeSettings.deliveryFee));
+  const [minOrderForDelivery, setMinOrderForDelivery] = useState(
+    String(storeSettings.minOrderForDelivery),
+  );
   const [deliveryTimeLabel, setDeliveryTimeLabel] = useState(storeSettings.deliveryTimeLabel);
   const [catalogMessage, setCatalogMessage] = useState(storeSettings.catalogMessage);
   const [cartMessage, setCartMessage] = useState(storeSettings.cartMessage);
@@ -14,17 +17,23 @@ export function GerenteStoreSettingsCard() {
 
   useEffect(() => {
     setDeliveryFee(String(storeSettings.deliveryFee));
+    setMinOrderForDelivery(String(storeSettings.minOrderForDelivery));
     setDeliveryTimeLabel(storeSettings.deliveryTimeLabel);
     setCatalogMessage(storeSettings.catalogMessage);
     setCartMessage(storeSettings.cartMessage);
   }, [
     storeSettings.deliveryFee,
+    storeSettings.minOrderForDelivery,
     storeSettings.deliveryTimeLabel,
     storeSettings.catalogMessage,
     storeSettings.cartMessage,
   ]);
 
   const parsedFee = Math.max(0, Math.min(500, Math.round((Number(deliveryFee) || 0) * 100) / 100));
+  const parsedMinOrder = Math.max(
+    0,
+    Math.min(10000, Math.round((Number(minOrderForDelivery) || 0) * 100) / 100),
+  );
   const isFreeDelivery = parsedFee <= 0;
   const trimmedTime = deliveryTimeLabel.trim() || '25–35 min';
   const trimmedCatalogMsg = catalogMessage.trim();
@@ -36,6 +45,7 @@ export function GerenteStoreSettingsCard() {
     try {
       await updateStoreSettings({
         deliveryFee: parsedFee,
+        minOrderForDelivery: parsedMinOrder,
         deliveryTimeLabel: trimmedTime,
         catalogMessage: trimmedCatalogMsg,
         cartMessage: trimmedCartMsg,
@@ -54,22 +64,24 @@ export function GerenteStoreSettingsCard() {
           </div>
           <div>
             <h2 className="font-display text-lg sm:text-xl font-bold leading-tight">
-              Envío en Moto y Mensajes para Clientes
+              Envío en Moto, Mínimo de Compra y Mensajes
             </h2>
             <p className="text-xs text-[#FEF08A]">
-              Define el costo del envío, el tiempo de entrega y los avisos del catálogo y carrito.
+              Define el costo del envío, el monto mínimo para enviar, el tiempo de entrega y los
+              avisos para clientes.
             </p>
           </div>
         </div>
 
         <span className="font-mono text-xs font-bold px-3 py-1.5 rounded-xl bg-white/12 ring-1 ring-[#FDE047]/35 text-[#FDE047] tabular-nums">
-          {formatDeliveryFee(parsedFee)} · {trimmedTime}
+          {formatDeliveryFee(parsedFee)} ·{' '}
+          {parsedMinOrder > 0 ? `Mín. ${formatLps(parsedMinOrder)}` : 'Sin mínimo'} · {trimmedTime}
         </span>
       </div>
 
       <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5">
-        {/* Delivery Price + Estimated Time */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {/* Delivery Price + Minimum Order + Estimated Time */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="space-y-1.5">
             <label
               htmlFor="store-delivery-fee"
@@ -95,8 +107,34 @@ export function GerenteStoreSettingsCard() {
               }`}
             >
               {isFreeDelivery
-                ? 'En 0 Lps se mostrará automáticamente "Envío gratis" a todos tus clientes.'
-                : `Los clientes verán: Envío en moto ${formatDeliveryFee(parsedFee)}. Pon 0 para Envío gratis.`}
+                ? 'En 0 Lps se mostrará "Envío gratis" a tus clientes.'
+                : `Los clientes verán: Envío ${formatDeliveryFee(parsedFee)}. Pon 0 para Envío gratis.`}
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="store-min-order"
+              className="flex items-center gap-1.5 text-xs font-bold text-[#0A2E17]"
+            >
+              <ShoppingBag className="w-4 h-4 text-[#C81E1E]" aria-hidden="true" />
+              Compra mínima para envío (Lps)
+            </label>
+            <input
+              id="store-min-order"
+              type="number"
+              min={0}
+              max={10000}
+              step="1"
+              required
+              value={minOrderForDelivery}
+              onChange={(e) => setMinOrderForDelivery(e.target.value)}
+              className="w-full min-h-[46px] px-3.5 py-2.5 bg-white border-2 border-[#D8D1BA] rounded-xl font-mono text-base font-bold text-[#0A2E17] tabular-nums focus:border-[#0D7A3A] focus:outline-none"
+            />
+            <p className="text-xs text-[#355340]">
+              {parsedMinOrder > 0
+                ? `El carrito exigirá al menos ${formatLps(parsedMinOrder)} en productos para confirmar envío.`
+                : 'En 0 Lps no se exige monto mínimo de compra.'}
             </p>
           </div>
 
@@ -119,7 +157,7 @@ export function GerenteStoreSettingsCard() {
               className="w-full min-h-[46px] px-3.5 py-2.5 bg-white border-2 border-[#D8D1BA] rounded-xl text-base font-semibold text-[#0A2E17] focus:border-[#0D7A3A] focus:outline-none"
             />
             <p className="text-xs text-[#355340]">
-              Se muestra en el encabezado móvil, catálogo, carrito y comprobante de pedido.
+              Se muestra en catálogo, carrito y comprobante de pedido.
             </p>
           </div>
         </div>
@@ -188,8 +226,11 @@ export function GerenteStoreSettingsCard() {
           </p>
           <p className="text-sm font-semibold text-[#0A2E17]">
             <span className={isFreeDelivery ? 'text-[#0D7A3A] font-bold' : ''}>
-              {isFreeDelivery ? 'Envío gratis en moto' : `Envío en moto ${formatDeliveryFee(parsedFee)}`}
+              {isFreeDelivery
+                ? 'Envío gratis en moto'
+                : `Envío en moto ${formatDeliveryFee(parsedFee)}`}
             </span>
+            {parsedMinOrder > 0 && ` · Compra mínima ${formatLps(parsedMinOrder)}`}
             {' · '}Entrega aprox. {trimmedTime}
           </p>
           {trimmedCatalogMsg && (

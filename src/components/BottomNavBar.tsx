@@ -15,9 +15,9 @@ export function BottomNavBar({ activeTab, cartItemCount, onSelectTab }: BottomNa
   return (
     <nav
       aria-label="Navegación principal móvil"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF9]/95 backdrop-blur-lg border-t border-[#E5DEC9] shadow-[0_-8px_24px_-10px_rgba(10,46,23,0.12)]"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF9]/96 backdrop-blur-lg border-t border-[#E5DEC9] shadow-[0_-8px_24px_-10px_rgba(10,46,23,0.12)] pb-safe"
     >
-      <div className="grid grid-cols-3 items-center h-16 px-2.5 gap-1.5">
+      <div className="max-w-md mx-auto grid grid-cols-3 items-center h-16 px-3 gap-2">
         <button
           type="button"
           onClick={() => onSelectTab('catalogo')}

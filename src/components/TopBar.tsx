@@ -8,6 +8,7 @@ interface TopBarProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
   cartItemCount: number;
+  onSecretBrandTap?: () => void;
 }
 
 const DESKTOP_NAV_ITEMS: { id: Exclude<ActiveTab, 'carrito'>; label: string }[] = [
@@ -79,17 +80,38 @@ function ClientOverflowMenu({ onLogout }: { onLogout: () => void }) {
   );
 }
 
-export function TopBar({ activeTab, onSelectTab, cartItemCount }: TopBarProps) {
-  const { user, logout, storeSettings } = useStore();
+export function TopBar({
+  activeTab,
+  onSelectTab,
+  cartItemCount,
+  onSecretBrandTap,
+}: TopBarProps) {
+  const { activeCustomerUid, logout, storeSettings } = useStore();
+  const tapTimesRef = useRef<number[]>([]);
+
+  function handleBrandClick() {
+    const now = Date.now();
+    const recent = tapTimesRef.current.filter((t) => now - t < 2400);
+    recent.push(now);
+    tapTimesRef.current = recent;
+
+    if (recent.length >= 5 && onSecretBrandTap) {
+      tapTimesRef.current = [];
+      onSecretBrandTap();
+      return;
+    }
+
+    onSelectTab('catalogo');
+  }
 
   return (
-    <header className="sticky top-0 z-30 header-emerald text-white">
-      {/* Desktop 3-Zone Top Bar (md+) */}
-      <div className="hidden md:flex max-w-6xl mx-auto px-6 lg:px-8 h-16 items-center justify-between gap-8">
+    <header className="sticky top-0 z-30 header-emerald text-white pt-safe">
+      {/* Desktop 3-Zone Centered Top Bar (md+) */}
+      <div className="hidden md:grid grid-cols-[1fr_auto_1fr] items-center gap-6 w-full max-w-6xl mx-auto px-6 lg:px-8 h-16">
         <button
           type="button"
-          onClick={() => onSelectTab('catalogo')}
-          className="inline-flex items-center gap-3 font-display text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 hover:opacity-95 transition-opacity min-h-[44px]"
+          onClick={handleBrandClick}
+          className="justify-self-start inline-flex items-center gap-3 font-display text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 hover:opacity-95 transition-opacity min-h-[44px]"
         >
           <span className="w-9 h-9 rounded-xl bg-white/10 ring-1 ring-[#FDE047]/45 flex items-center justify-center shrink-0">
             <svg viewBox="0 0 38 38" className="w-7 h-7" fill="none" aria-hidden="true">
@@ -124,7 +146,10 @@ export function TopBar({ activeTab, onSelectTab, cartItemCount }: TopBarProps) {
           </span>
         </button>
 
-        <nav aria-label="Navegación de tienda" className="flex items-center gap-8 text-[15px] font-semibold">
+        <nav
+          aria-label="Navegación de tienda"
+          className="justify-self-center flex items-center gap-8 text-[15px] font-semibold"
+        >
           {DESKTOP_NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
             return (
@@ -148,7 +173,7 @@ export function TopBar({ activeTab, onSelectTab, cartItemCount }: TopBarProps) {
           })}
         </nav>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="justify-self-end flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onSelectTab('carrito')}
@@ -168,15 +193,15 @@ export function TopBar({ activeTab, onSelectTab, cartItemCount }: TopBarProps) {
             )}
           </button>
 
-          {user && <ClientOverflowMenu onLogout={() => void logout()} />}
+          {activeCustomerUid && <ClientOverflowMenu onLogout={() => void logout()} />}
         </div>
       </div>
 
       {/* Compact Mobile Top Bar (< md) */}
-      <div className="md:hidden pl-3.5 pr-1.5 h-14 flex items-center justify-between gap-2">
+      <div className="md:hidden w-full max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() => onSelectTab('catalogo')}
+          onClick={handleBrandClick}
           className="inline-flex items-center gap-2.5 min-w-0 text-left"
         >
           <span className="w-8 h-8 rounded-lg bg-white/10 ring-1 ring-[#FDE047]/45 flex items-center justify-center shrink-0">
@@ -213,7 +238,7 @@ export function TopBar({ activeTab, onSelectTab, cartItemCount }: TopBarProps) {
           </div>
         </button>
 
-        <div className="inline-flex items-center gap-1 shrink-0">
+        <div className="inline-flex items-center gap-1 shrink-0 -mr-2">
           <div className="inline-flex items-center gap-1.5 text-right shrink-0 pr-0.5">
             <MapPin className="w-3.5 h-3.5 text-[#FDE047] shrink-0" aria-hidden="true" />
             <div className="leading-tight">
@@ -224,7 +249,7 @@ export function TopBar({ activeTab, onSelectTab, cartItemCount }: TopBarProps) {
             </div>
           </div>
 
-          {user && <ClientOverflowMenu onLogout={() => void logout()} />}
+          {activeCustomerUid && <ClientOverflowMenu onLogout={() => void logout()} />}
         </div>
       </div>
     </header>

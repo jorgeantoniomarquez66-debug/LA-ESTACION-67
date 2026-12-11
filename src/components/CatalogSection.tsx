@@ -118,6 +118,16 @@ export function CatalogSection({ onOpenCart }: CatalogSectionProps) {
                   ? 'Envío gratis en moto'
                   : `Envío en moto ${formatLps(storeSettings.deliveryFee)}`}
               </span>
+              {storeSettings.minOrderForDelivery > 0 && (
+                <>
+                  <span aria-hidden="true" className="mx-1.5 text-[#0A2E17]/30">
+                    ·
+                  </span>
+                  <span className="font-semibold text-[#0A2E17]">
+                    Compra mínima {formatLps(storeSettings.minOrderForDelivery)}
+                  </span>
+                </>
+              )}
               <span aria-hidden="true" className="mx-1.5 text-[#0A2E17]/30">
                 ·
               </span>
@@ -213,20 +223,23 @@ export function CatalogSection({ onOpenCart }: CatalogSectionProps) {
         </div>
 
         {productsLoading ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
-            {Array.from({ length: 6 }).map((_, idx) => (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5 items-stretch">
+            {Array.from({ length: 8 }).map((_, idx) => (
               <div
                 key={idx}
-                className="surface-card rounded-3xl p-3.5 sm:p-4 animate-pulse space-y-3"
+                className="surface-card rounded-2xl p-3 sm:p-4 animate-pulse space-y-3 flex flex-col justify-between"
               >
-                <div className="aspect-square bg-[#F1EBDC] rounded-2xl" />
-                <div className="h-4 w-3/4 bg-[#F1EBDC] rounded mx-auto" />
+                <div className="aspect-square w-full bg-[#F1EBDC] rounded-xl" />
+                <div className="space-y-2">
+                  <div className="h-3.5 w-3/4 bg-[#F1EBDC] rounded" />
+                  <div className="h-5 w-1/2 bg-[#F1EBDC] rounded" />
+                </div>
                 <div className="h-11 w-full bg-[#F1EBDC] rounded-xl" />
               </div>
             ))}
           </div>
         ) : visibleProducts.length === 0 ? (
-          <div className="surface-card rounded-3xl p-8 text-center space-y-3">
+          <div className="surface-card rounded-2xl sm:rounded-3xl p-8 text-center space-y-3">
             <p className="text-base sm:text-lg font-bold text-[#0A2E17]">
               No encontramos productos con esa búsqueda.
             </p>
@@ -242,7 +255,7 @@ export function CatalogSection({ onOpenCart }: CatalogSectionProps) {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5 items-stretch">
             {visibleProducts.map((product) => {
               const qtyInCart = getCartQty(product.id);
               const isOut = product.stock <= 0;
@@ -251,7 +264,7 @@ export function CatalogSection({ onOpenCart }: CatalogSectionProps) {
               return (
                 <article
                   key={product.id}
-                  className={`group rounded-3xl overflow-hidden flex flex-col justify-between ${
+                  className={`group h-full rounded-2xl overflow-hidden flex flex-col justify-between ${
                     isOut
                       ? 'surface-card opacity-75'
                       : 'surface-card-interactive hover:-translate-y-0.5'
@@ -261,66 +274,68 @@ export function CatalogSection({ onOpenCart }: CatalogSectionProps) {
                     type="button"
                     onClick={() => setSelectedProductId(product.id)}
                     aria-label={`Ver detalles y descripción de ${product.name}`}
-                    className="w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0E9F4A]"
+                    className="w-full flex-1 flex flex-col text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0E9F4A]"
                   >
-                    {/* Studio-Framed Full-Bleed Square Photo Stage */}
-                    <div className="relative aspect-square w-full bg-gradient-to-b from-[#FAF5E6] via-[#FFFDF9] to-[#F1FAF3] flex items-center justify-center overflow-hidden border-b border-[#0A2E17]/6">
+                    {/* Crisp 1:1 Square Photo Stage */}
+                    <div className="relative aspect-square w-full shrink-0 bg-gradient-to-b from-[#FAF5E6] via-[#FFFDF9] to-[#F1FAF3] flex items-center justify-center overflow-hidden border-b border-[#0A2E17]/8">
                       {photoUrl ? (
                         <img
                           src={photoUrl}
                           alt={product.name}
                           loading="lazy"
-                          className="w-full h-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04]"
+                          decoding="async"
+                          draggable={false}
+                          className="w-full h-full object-cover object-center transition-transform duration-200 ease-out group-hover:scale-[1.03]"
                         />
                       ) : (
                         <ProductArtwork
                           iconKey={product.iconKey}
-                          className="w-28 h-28 sm:w-32 sm:h-32 transition-transform duration-200 ease-out group-hover:scale-[1.05]"
+                          className="w-[62%] h-[62%] max-w-[132px] max-h-[132px] transition-transform duration-200 ease-out group-hover:scale-[1.05]"
                         />
                       )}
                       <span
                         aria-hidden="true"
-                        className="absolute bottom-2.5 right-2.5 w-8 h-8 rounded-full bg-white/92 backdrop-blur-sm text-[#0A2E17] ring-1 ring-[#0A2E17]/10 shadow-sm flex items-center justify-center group-hover:bg-[#FDE047] transition-colors"
+                        className="absolute bottom-2 right-2 w-8 h-8 rounded-full bg-white/95 backdrop-blur-sm text-[#0A2E17] ring-1 ring-[#0A2E17]/12 shadow-sm flex items-center justify-center group-hover:bg-[#FDE047] transition-colors"
                       >
                         <ZoomIn className="w-4 h-4" />
                       </span>
                     </div>
 
-                    <div className="px-3.5 pt-3.5 sm:px-4 sm:pt-4 space-y-1.5">
-                      <p className="text-[11px] sm:text-xs text-[#4C6453] truncate">
-                        {product.unit}
-                        <span aria-hidden="true" className="mx-1 text-[#0A2E17]/30">
-                          ·
-                        </span>
-                        <span
-                          className={
-                            isOut ? 'text-[#C81E1E] font-bold' : 'text-[#0D7A3A] font-semibold'
-                          }
-                        >
-                          {isOut ? 'Agotado' : 'Disponible'}
-                        </span>
-                      </p>
-
-                      <h3 className="text-[15px] sm:text-base font-bold text-[#0A2E17] leading-snug line-clamp-2 min-h-[2.5em]">
-                        {product.name}
-                      </h3>
-
-                      <div className="pt-0.5 flex items-baseline justify-between gap-2">
-                        <p className="font-mono text-xl sm:text-2xl font-bold text-[#0D7A3A] tabular-nums tracking-tight">
-                          {formatLps(product.price)}
+                    <div className="w-full flex-1 flex flex-col justify-between px-3 pt-3 sm:px-4 sm:pt-3.5 gap-2">
+                      <div className="space-y-1">
+                        <p className="text-[11px] sm:text-xs text-[#4C6453] truncate">
+                          {product.unit}
+                          <span aria-hidden="true" className="mx-1 text-[#0A2E17]/30">
+                            ·
+                          </span>
+                          <span
+                            className={
+                              isOut ? 'text-[#C81E1E] font-bold' : 'text-[#0D7A3A] font-semibold'
+                            }
+                          >
+                            {isOut ? 'Agotado' : 'Disponible'}
+                          </span>
                         </p>
+
+                        <h3 className="text-sm sm:text-[15px] font-bold text-[#0A2E17] leading-snug line-clamp-2 min-h-[2.6rem]">
+                          {product.name}
+                        </h3>
                       </div>
+
+                      <p className="font-mono text-lg sm:text-2xl font-bold text-[#0D7A3A] tabular-nums tracking-tight">
+                        {formatLps(product.price)}
+                      </p>
                     </div>
                   </button>
 
-                  <div className="p-3.5 sm:p-4 pt-3">
+                  <div className="p-3 sm:p-4 pt-2.5">
                     {qtyInCart > 0 ? (
                       <div className="flex items-center justify-between gap-1 bg-[#ECFDF5] border border-[#0E9F4A]/30 rounded-xl p-1 shadow-[inset_0_1px_2px_rgba(10,46,23,0.04)]">
                         <button
                           type="button"
                           onClick={() => updateCartQty(product.id, -1)}
                           aria-label={`Quitar una unidad de ${product.name}`}
-                          className="w-10 h-10 flex items-center justify-center rounded-lg bg-white text-[#0A2E17] border border-[#0A2E17]/10 hover:bg-[#FEF08A] transition-colors shrink-0"
+                          className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-lg bg-white text-[#0A2E17] border border-[#0A2E17]/10 hover:bg-[#FEF08A] transition-colors shrink-0"
                         >
                           <Minus className="w-4 h-4" />
                         </button>
@@ -332,7 +347,7 @@ export function CatalogSection({ onOpenCart }: CatalogSectionProps) {
                           onClick={() => updateCartQty(product.id, 1)}
                           disabled={qtyInCart >= product.stock}
                           aria-label={`Agregar otra unidad de ${product.name}`}
-                          className="btn-emerald w-10 h-10 flex items-center justify-center rounded-lg text-white disabled:opacity-40 shrink-0"
+                          className="btn-emerald w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-lg text-white disabled:opacity-40 shrink-0"
                         >
                           <Plus className="w-4 h-4" />
                         </button>
@@ -342,7 +357,7 @@ export function CatalogSection({ onOpenCart }: CatalogSectionProps) {
                         type="button"
                         disabled={isOut}
                         onClick={() => addToCart(product)}
-                        className={`w-full min-h-[44px] sm:min-h-[46px] py-2.5 px-3 text-sm sm:text-[15px] font-bold rounded-xl whitespace-nowrap ${
+                        className={`w-full min-h-[44px] py-2.5 px-3 text-sm sm:text-[15px] font-bold rounded-xl whitespace-nowrap ${
                           isOut
                             ? 'bg-[#ECE7DA] text-[#5B6B60] cursor-not-allowed'
                             : 'btn-emerald text-white'

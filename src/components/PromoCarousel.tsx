@@ -94,15 +94,19 @@ export function PromoSlideCard({
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-3xl border ${palette.border} ${
+      className={`relative w-full overflow-hidden rounded-2xl sm:rounded-3xl border ${palette.border} ${
         imageUrl ? 'bg-[#082614]' : palette.bgNoImage
-      } ${compactPreview ? 'min-h-[192px]' : 'min-h-[204px] sm:min-h-[244px]'} flex flex-col justify-end shadow-[0_16px_38px_-16px_rgba(10,46,23,0.34)]`}
+      } ${
+        compactPreview ? 'min-h-[196px]' : 'min-h-[212px] sm:min-h-[260px] lg:min-h-[296px]'
+      } flex flex-col justify-end shadow-[0_14px_34px_-16px_rgba(10,46,23,0.34)]`}
     >
       {imageUrl && (
         <>
           <img
             src={imageUrl}
             alt={title}
+            decoding="async"
+            draggable={false}
             className="absolute inset-0 w-full h-full object-cover object-center"
           />
           <div
@@ -111,7 +115,7 @@ export function PromoSlideCard({
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent"
+            className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent"
           />
         </>
       )}
@@ -134,7 +138,11 @@ export function PromoSlideCard({
         className="absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#FDE047]/80 via-[#FDE047]/25 to-transparent"
       />
 
-      <div className="relative z-10 p-5 sm:p-7 max-w-xl space-y-2.5">
+      <div
+        className={`relative z-10 w-full max-w-2xl space-y-2.5 ${
+          compactPreview ? 'p-5 sm:p-6' : 'px-5 py-6 sm:px-16 sm:py-8'
+        }`}
+      >
         {badgeText && badgeText.trim().length > 0 && (
           <p
             className={`text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.14em] ${palette.eyebrow}`}
@@ -152,7 +160,7 @@ export function PromoSlideCard({
         </h2>
 
         {subtitle && subtitle.trim().length > 0 && (
-          <p className={`text-xs sm:text-sm leading-relaxed line-clamp-2 ${palette.subtitle}`}>
+          <p className={`text-xs sm:text-sm leading-relaxed line-clamp-2 max-w-xl ${palette.subtitle}`}>
             {subtitle.trim()}
           </p>
         )}
@@ -163,7 +171,7 @@ export function PromoSlideCard({
               <button
                 type="button"
                 onClick={() => onAction?.(targetCategory!)}
-                className={`min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap shadow-xs ${palette.cta}`}
+                className={`min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap shadow-xs ${palette.cta}`}
               >
                 {resolvedCta}
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />

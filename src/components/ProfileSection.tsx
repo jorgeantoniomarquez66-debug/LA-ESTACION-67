@@ -20,15 +20,15 @@ function formatOrderDateTime(ms: number): string {
 }
 
 export function ProfileSection({ onGoToCatalog }: ProfileSectionProps) {
-  const { user, customerProfile, orders } = useStore();
+  const { user, activeCustomerUid, customerProfile, orders } = useStore();
 
   const [editingProfile, setEditingProfile] = useState(false);
   const [inspectingOrder, setInspectingOrder] = useState<DeliveryOrder | null>(null);
 
   const myOrders = useMemo(() => {
-    if (!user) return [];
-    return orders.filter((o) => o.customerUid === user.uid);
-  }, [orders, user]);
+    if (!activeCustomerUid) return [];
+    return orders.filter((o) => o.customerUid === activeCustomerUid);
+  }, [orders, activeCustomerUid]);
 
   if (editingProfile) {
     return (
@@ -49,7 +49,7 @@ export function ProfileSection({ onGoToCatalog }: ProfileSectionProps) {
   }
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="w-full max-w-3xl mx-auto space-y-5">
       {/* Compact Registered Customer Header */}
       <section className="relative overflow-hidden bg-gradient-to-r from-[#08351A] via-[#0D6B33] to-[#0E9F4A] text-white rounded-3xl p-5 sm:p-6 shadow-[0_14px_32px_-14px_rgba(6,36,18,0.45)] ring-1 ring-[#FDE047]/30">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
@@ -57,10 +57,9 @@ export function ProfileSection({ onGoToCatalog }: ProfileSectionProps) {
             <h1 className="font-display text-2xl sm:text-3xl font-bold">
               {customerProfile?.fullName || user?.displayName || 'Mis Pedidos'}
             </h1>
-            {customerProfile && (
+            {customerProfile && (customerProfile.phone || customerProfile.address) && (
               <p className="text-sm text-[#FEF08A]">
-                {customerProfile.address}
-                {customerProfile.phone ? ` · ${customerProfile.phone}` : ''}
+                {[customerProfile.phone, customerProfile.address].filter(Boolean).join(' · ')}
               </p>
             )}
           </div>
