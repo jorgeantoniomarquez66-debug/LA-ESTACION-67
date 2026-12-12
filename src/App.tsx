@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { MapPin } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MapPin, ShoppingCart } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { formatDeliveryFee } from './data/catalog';
 import { TopBar, type ActiveTab } from './components/TopBar';
-import { BottomNavBar } from './components/BottomNavBar';
 import { CatalogSection } from './components/CatalogSection';
 import { ProfileSection } from './components/ProfileSection';
 import { CustomerRegistrationSection } from './components/CustomerRegistrationSection';
@@ -13,6 +12,11 @@ import { GerenteSection } from './components/GerenteSection';
 import { StaffAccessModal } from './components/StaffAccessModal';
 import { CartDrawer } from './components/CartDrawer';
 import { ToastStack } from './components/ToastStack';
+import {
+  FlyToCartLayer,
+  type ActiveFlight,
+  type FlyToCartPayload,
+} from './components/FlyToCartLayer';
 
 type ActivePortal = 'cliente' | 'vendedor' | 'gerente';
 
@@ -42,14 +46,74 @@ function StoreShell() {
   const [registeredInSession, setRegisteredInSession] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('catalogo');
   const [staffModalOpen, setStaffModalOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [flights, setFlights] = useState<ActiveFlight[]>([]);
+  const [cartBouncing, setCartBouncing] = useState(false);
 
   const welcomeTapTimesRef = useRef<number[]>([]);
+  const floatingCartBtnRef = useRef<HTMLButtonElement | null>(null);
+  const bounceTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!activeCustomerUid) {
       setRegisteredInSession(false);
     }
   }, [activeCustomerUid]);
+
+  useEffect(() => {
+    return () => {
+      if (bounceTimerRef.current !== null) {
+        window.clearTimeout(bounceTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerCartBounce = useCallback(() => {
+    setCartBouncing(false);
+    window.requestAnimationFrame(() => {
+      setCartBouncing(true);
+      if (bounceTimerRef.current !== null) {
+        window.clearTimeout(bounceTimerRef.current);
+      }
+      bounceTimerRef.current = window.setTimeout(() => {
+        setCartBouncing(false);
+      }, 360);
+    });
+  }, []);
+
+  const handleProductFlyToCart = useCallback(
+    (payload: FlyToCartPayload) => {
+      const targetEl = floatingCartBtnRef.current;
+      const rect = targetEl?.getBoundingClientRect();
+      const targetRect =
+        rect && rect.width > 0
+          ? {
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+            }
+          : {
+              left: Math.max(0, window.innerWidth - 58),
+              top: 64,
+              width: 48,
+              height: 48,
+            };
+
+      const id = Date.now() + Math.floor(Math.random() * 10000);
+      setFlights((prev) => [...prev.slice(-4), { ...payload, id, targetRect }]);
+    },
+    [],
+  );
+
+  const handleFlightComplete = useCallback(
+    (id: number) => {
+      setFlights((prev) => prev.filter((item) => item.id !== id));
+      triggerCartBounce();
+    },
+    [triggerCartBounce],
+  );
 
   function handleSelectPortal(next: ActivePortal) {
     setPortal(next);
@@ -61,7 +125,30 @@ function StoreShell() {
 
   function handleSelectTab(tab: ActiveTab) {
     setActiveTab(tab);
+    if (tab !== 'catalogo') {
+      setSearchOpen(false);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function handleToggleSearch() {
+    if (activeTab !== 'catalogo') {
+      setActiveTab('catalogo');
+      setSearchOpen(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setSearchOpen((prev) => {
+      if (prev) {
+        setSearchTerm('');
+      }
+      return !prev;
+    });
+  }
+
+  function handleCloseSearch() {
+    setSearchTerm('');
+    setSearchOpen(false);
   }
 
   function handleWelcomeBrandTap() {
@@ -212,13 +299,60 @@ function StoreShell() {
       <TopBar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
-        cartItemCount={cartItemCount}
+        searchOpen={searchOpen}
+        searchTerm={searchTerm}
+        onToggleSearch={handleToggleSearch}
+        onSearchChange={setSearchTerm}
+        onCloseSearch={handleCloseSearch}
         onSecretBrandTap={() => setStaffModalOpen(true)}
       />
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] md:py-8">
+      {/* Floating Cart Button positioned directly beneath the top-right 3-dot menu */}
+      {activeTab !== 'carrito' && (
+        <div
+          className={`fixed inset-x-0 z-20 pointer-events-none transition-[top] duration-150 ${
+            searchOpen
+              ? 'top-[calc(env(safe-area-inset-top,0px)+118px)] md:top-[calc(env(safe-area-inset-top,0px)+130px)]'
+              : 'top-[calc(env(safe-area-inset-top,0px)+60px)] md:top-[calc(env(safe-area-inset-top,0px)+74px)]'
+          }`}
+        >
+          <div className="w-full max-w-6xl mx-auto px-2.5 sm:px-6 lg:px-8 flex justify-end">
+            <button
+              ref={floatingCartBtnRef}
+              type="button"
+              onClick={() => handleSelectTab('carrito')}
+              aria-label={
+                cartItemCount > 0
+                  ? `Abrir carrito (${cartItemCount} productos)`
+                  : 'Abrir carrito'
+              }
+              className={`pointer-events-auto relative btn-gold min-h-[48px] min-w-[48px] w-12 h-12 rounded-2xl text-[#0A2E17] inline-flex items-center justify-center shadow-[0_10px_24px_-6px_rgba(10,46,23,0.38)] ring-2 ring-[#0A2E17]/15 active:scale-95 transition-transform ${
+                cartBouncing ? 'animate-cart-bounce' : ''
+              }`}
+            >
+              <ShoppingCart className="w-5 h-5" aria-hidden="true" />
+              {cartItemCount > 0 && (
+                <span
+                  className={`absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1 rounded-full bg-[#C81E1E] text-white ring-2 ring-[#FFFDF9] font-mono text-[11px] font-bold flex items-center justify-center tabular-nums shadow-xs transition-transform duration-150 ${
+                    cartBouncing ? 'scale-125' : 'scale-100'
+                  }`}
+                >
+                  {cartItemCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main className="flex-1 w-full max-w-6xl mx-auto px-2.5 sm:px-6 lg:px-8 pt-2.5 sm:pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] md:py-7">
         {activeTab === 'catalogo' && (
-          <CatalogSection onOpenCart={() => handleSelectTab('carrito')} />
+          <CatalogSection
+            searchTerm={searchTerm}
+            onClearSearch={handleCloseSearch}
+            onOpenCart={() => handleSelectTab('carrito')}
+            onProductFlyToCart={handleProductFlyToCart}
+          />
         )}
 
         {activeTab === 'carrito' && (
@@ -254,18 +388,13 @@ function StoreShell() {
         </div>
       </footer>
 
-      <BottomNavBar
-        activeTab={activeTab}
-        cartItemCount={cartItemCount}
-        onSelectTab={handleSelectTab}
-      />
-
       <StaffAccessModal
         open={staffModalOpen}
         currentPortal={portal}
         onSelectPortal={handleSelectPortal}
         onClose={() => setStaffModalOpen(false)}
       />
+      <FlyToCartLayer flights={flights} onFlightComplete={handleFlightComplete} />
       <ToastStack />
     </div>
   );

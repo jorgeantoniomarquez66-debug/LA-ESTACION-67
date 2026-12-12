@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { buildWhatsAppContactUrl, formatLps, type DeliveryOrder } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
+import { OrderInvoiceShareModal } from './OrderInvoiceShareModal';
 
 function formatDateTime(ms: number): string {
   return new Date(ms).toLocaleString('es-HN', {
@@ -34,6 +35,10 @@ export function CustomerHistoryDirectory({
   const { registeredCustomers, orders } = useStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedUid, setExpandedUid] = useState<string | null>(null);
+  const [invoiceShareTarget, setInvoiceShareTarget] = useState<{
+    order: DeliveryOrder;
+    phone: string;
+  } | null>(null);
 
   const ordersByCustomer = useMemo(() => {
     const map = new Map<string, DeliveryOrder[]>();
@@ -113,6 +118,8 @@ export function CustomerHistoryDirectory({
               0,
             );
             const isExpanded = expandedUid === customer.uid;
+            const latestOrder =
+              customerOrders.find((o) => o.status === 'pendiente') ?? customerOrders[0] ?? null;
             const customerWaUrl = buildWhatsAppContactUrl(
               customer.phone,
               `Hola ${customer.fullName}, te saludamos de Pulpería La Estación 67 para coordinar tu entrega en ${customer.address || 'Barrio Naco'}.`,
@@ -163,16 +170,32 @@ export function CustomerHistoryDirectory({
                   </button>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {customerWaUrl && (
-                      <a
-                        href={customerWaUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                    {latestOrder ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInvoiceShareTarget({
+                            order: latestOrder,
+                            phone: latestOrder.customerPhone || customer.phone || '',
+                          })
+                        }
                         className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#16A34A] text-white text-xs font-bold rounded-xl hover:bg-[#15803D] shadow-xs transition-colors whitespace-nowrap"
                       >
                         <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        WhatsApp
-                      </a>
+                        WhatsApp / Factura
+                      </button>
+                    ) : (
+                      customerWaUrl && (
+                        <a
+                          href={customerWaUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#16A34A] text-white text-xs font-bold rounded-xl hover:bg-[#15803D] shadow-xs transition-colors whitespace-nowrap"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          WhatsApp
+                        </a>
+                      )
                     )}
                     <button
                       type="button"
@@ -212,10 +235,6 @@ export function CustomerHistoryDirectory({
                       <ul className="space-y-2.5">
                         {customerOrders.map((order) => {
                           const orderPhone = order.customerPhone || customer.phone || '';
-                          const orderWaUrl = buildWhatsAppContactUrl(
-                            orderPhone,
-                            `Hola ${order.customerName}, te saludamos de Pulpería La Estación 67 respecto a tu pedido #${order.id.slice(0, 8).toUpperCase()} (${order.itemsSummary}) por ${formatLps(order.total)} en ${order.address}.`,
-                          );
                           return (
                             <li
                               key={order.id}
@@ -262,17 +281,16 @@ export function CustomerHistoryDirectory({
                                   {order.itemCount} {order.itemCount === 1 ? 'unidad' : 'unidades'}{' '}
                                   · {order.address}
                                 </p>
-                                {orderWaUrl && (
-                                  <a
-                                    href={orderWaUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#DCFCE7] border border-[#0D7A3A]/25 text-[11px] font-bold text-[#0D7A3A] hover:bg-[#BBF7D0] transition-colors whitespace-nowrap"
-                                  >
-                                    <MessageCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
-                                    WhatsApp por entrega
-                                  </a>
-                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setInvoiceShareTarget({ order, phone: orderPhone })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#DCFCE7] border border-[#0D7A3A]/25 text-[11px] font-bold text-[#0D7A3A] hover:bg-[#BBF7D0] transition-colors whitespace-nowrap"
+                                >
+                                  <MessageCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                  Enviar factura / WhatsApp
+                                </button>
                               </div>
                             </li>
                           );
@@ -286,6 +304,12 @@ export function CustomerHistoryDirectory({
           })}
         </ul>
       )}
+
+      <OrderInvoiceShareModal
+        order={invoiceShareTarget?.order ?? null}
+        customerPhone={invoiceShareTarget?.phone}
+        onClose={() => setInvoiceShareTarget(null)}
+      />
     </section>
   );
 }

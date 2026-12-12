@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Minus, Plus, ShoppingBag, X } from 'lucide-react';
 import {
   formatLps,
@@ -8,6 +8,7 @@ import {
 } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 import { ProductArtwork } from './ProductArtwork';
+import type { FlyToCartPayload } from './FlyToCartLayer';
 
 interface ProductDetailModalProps {
   product: Product;
@@ -17,6 +18,7 @@ interface ProductDetailModalProps {
   onAddToCart: (product: Product) => void;
   onUpdateCartQty: (productId: string, delta: number) => void;
   onOpenCart: () => void;
+  onProductFlyToCart?: (payload: FlyToCartPayload) => void;
 }
 
 export function ProductDetailModal({
@@ -27,11 +29,29 @@ export function ProductDetailModal({
   onAddToCart,
   onUpdateCartQty,
   onOpenCart,
+  onProductFlyToCart,
 }: ProductDetailModalProps) {
-  const { categories } = useStore();
+  const { categories, notify } = useStore();
+  const mediaRef = useRef<HTMLDivElement | null>(null);
   const isOut = product.stock <= 0;
   const description = getProductDescription(product, categories);
   const categoryLabel = resolveCategoryLabel(product.category, categories);
+
+  function launchModalFlight() {
+    if (!onProductFlyToCart || !mediaRef.current) return;
+    const rect = mediaRef.current.getBoundingClientRect();
+    onProductFlyToCart({
+      photoUrl,
+      iconKey: product.iconKey,
+      name: product.name,
+      sourceRect: {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      },
+    });
+  }
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -54,7 +74,10 @@ export function ProductDetailModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Crisp 1:1 Square Product Showcase */}
-        <div className="relative w-full aspect-square max-h-[340px] sm:max-h-[380px] bg-gradient-to-b from-[#FAF5E6] via-[#FFFDF9] to-[#F1FAF3] flex items-center justify-center overflow-hidden shrink-0 border-b border-[#0A2E17]/10">
+        <div
+          ref={mediaRef}
+          className="relative w-full aspect-square max-h-[340px] sm:max-h-[380px] bg-gradient-to-b from-[#FAF5E6] via-[#FFFDF9] to-[#F1FAF3] flex items-center justify-center overflow-hidden shrink-0 border-b border-[#0A2E17]/10"
+        >
           <span
             aria-hidden="true"
             className="sm:hidden absolute top-2.5 left-1/2 -translate-x-1/2 z-10 w-10 h-1 rounded-full bg-[#0A2E17]/20"
@@ -147,7 +170,16 @@ export function ProductDetailModal({
                 </span>
                 <button
                   type="button"
-                  onClick={() => onUpdateCartQty(product.id, 1)}
+                  onClick={() => {
+                    if (qtyInCart >= product.stock) return;
+                    launchModalFlight();
+                    onUpdateCartQty(product.id, 1);
+                    notify('success', `Agregado · ${product.name}`, undefined, {
+                      durationMs: 1000,
+                      compact: true,
+                      replaceKey: 'cart-add',
+                    });
+                  }}
                   disabled={qtyInCart >= product.stock}
                   aria-label={`Agregar otra unidad de ${product.name}`}
                   className="btn-emerald w-11 h-11 flex items-center justify-center rounded-xl text-white disabled:opacity-40"
@@ -172,7 +204,11 @@ export function ProductDetailModal({
             <button
               type="button"
               disabled={isOut}
-              onClick={() => onAddToCart(product)}
+              onClick={() => {
+                if (isOut) return;
+                launchModalFlight();
+                onAddToCart(product);
+              }}
               className={`w-full min-h-[54px] py-3.5 px-5 text-base sm:text-lg font-bold rounded-2xl ${
                 isOut
                   ? 'bg-[#ECE7DA] text-[#5B6B60] cursor-not-allowed'

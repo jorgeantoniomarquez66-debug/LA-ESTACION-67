@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   Barcode,
   Bluetooth,
   Camera,
-  CameraOff,
   Check,
   MessageCircle,
   Minus,
@@ -18,7 +17,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  buildWhatsAppContactUrl,
   formatLps,
   type DeliveryOrder,
   type PrintableReceipt,
@@ -28,12 +26,10 @@ import { useStore, type PosTicketItem } from '../context/StoreContext';
 import { AdminAccessGate } from './AdminAccessGate';
 import { BluetoothPrinterModal } from './BluetoothPrinterModal';
 import { CustomerHistoryDirectory } from './CustomerHistoryDirectory';
+import { OrderInvoiceShareModal } from './OrderInvoiceShareModal';
 import { ThermalReceipt } from './ThermalReceipt';
+import { VendorPosScannerModal, type PosScanOutcome } from './VendorPosScannerModal';
 import { getSavedPrinter, type SavedPrinterConfig } from '../utils/nativeBluetoothBridge';
-
-interface BarcodeDetectorLike {
-  detect: (source: HTMLVideoElement) => Promise<{ rawValue?: string }[]>;
-}
 
 function playScanBeep() {
   try {
@@ -67,6 +63,7 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
   const {
     user,
     products,
+    productPhotos,
     orders,
     registeredCustomers,
     isCloudCatalogEmpty,
@@ -84,18 +81,20 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
 
   const [cameraActive, setCameraActive] = useState(false);
-  const [cameraNote, setCameraNote] = useState('');
   const [activeReceipt, setActiveReceipt] = useState<PrintableReceipt | null>(null);
   const [lastReceipt, setLastReceipt] = useState<PrintableReceipt | null>(null);
+  const [invoiceShareTarget, setInvoiceShareTarget] = useState<{
+    order: DeliveryOrder;
+    phone: string;
+  } | null>(null);
   const [printerModalOpen, setPrinterModalOpen] = useState(false);
   const [savedPrinter, setSavedPrinter] = useState<SavedPrinterConfig | null>(() =>
     getSavedPrinter(),
   );
 
   const scanFieldRef = useRef<HTMLInputElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const lastScannedAtRef = useRef<number>(0);
+  const ticketSectionRef = useRef<HTMLElement | null>(null);
+  const cashFieldRef = useRef<HTMLInputElement | null>(null);
 
   const pendingOrders = useMemo(
     () => orders.filter((o) => o.status === 'pendiente'),
@@ -151,25 +150,76 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
   );
 
   const resolveCodeAndAdd = useCallback(
-    (rawCode: string): boolean => {
+    (rawCode: string, silentToast = false): PosScanOutcome => {
       const code = rawCode.trim().toLowerCase();
-      if (!code) return false;
+      if (!code) return { ok: false, message: 'Código vacío' };
       const found =
         products.find((p) => p.barcode.toLowerCase() === code) ??
         products.find((p) => p.id.toLowerCase() === code) ??
         products.find((p) => p.name.toLowerCase().includes(code));
 
       if (!found) {
-        notify('error', 'Código no encontrado', `Ningún producto coincide con "${rawCode.trim()}".`);
-        return false;
+        if (!silentToast) {
+          notify('error', 'Código no encontrado', `Ningún producto coincide con "${rawCode.trim()}".`);
+        }
+        return { ok: false, message: `Código no encontrado: ${rawCode.trim()}` };
+      }
+
+      if (found.stock <= 0) {
+        if (!silentToast) {
+          notify('error', `${found.name} agotado`, 'No hay unidades disponibles en inventario.');
+        }
+        return { ok: false, message: `${found.name} está agotado` };
+      }
+
+      const existing = ticketItems.find((line) => line.product.id === found.id);
+      if (existing && existing.quantity >= found.stock) {
+        if (!silentToast) {
+          notify('info', 'Stock máximo alcanzado', `Solo hay ${found.stock} u. de ${found.name}.`);
+        }
+        return { ok: false, message: `Stock máximo (${found.stock} u.) de ${found.name}` };
       }
 
       addProductToTicket(found);
-      notify('success', `Escaneado: ${found.name}`, `${formatLps(found.price)}`);
-      return true;
+      if (!silentToast) {
+        notify('success', `Escaneado: ${found.name}`, `${formatLps(found.price)}`);
+      }
+      return { ok: true, product: found };
     },
-    [products, addProductToTicket, notify],
+    [products, ticketItems, addProductToTicket, notify],
   );
+
+  function handleQuoteFromScanner() {
+    if (ticketItems.length === 0) return;
+    setCameraActive(false);
+    const quoteReceipt: PrintableReceipt = {
+      ticketId: `COT-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+      dateLabel: new Date().toLocaleString('es-HN', {
+        dateStyle: 'short',
+        timeStyle: 'short',
+      }),
+      cashierName: user?.displayName || user?.email || 'Vendedor Local',
+      channelLabel: 'Cotización (Sin rebajar stock)',
+      items: ticketItems.map(({ product, quantity }) => ({
+        name: product.name,
+        quantity,
+        unitPrice: product.price,
+        lineTotal: product.price * quantity,
+      })),
+      subtotal: ticketTotal,
+      deliveryFee: 0,
+      total: ticketTotal,
+    };
+    setActiveReceipt(quoteReceipt);
+  }
+
+  function handleProceedToCheckoutFromScanner() {
+    setCameraActive(false);
+    window.setTimeout(() => {
+      ticketSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      cashFieldRef.current?.focus();
+    }, 120);
+  }
 
   function handleScanSubmit(event: FormEvent) {
     event.preventDefault();
@@ -197,104 +247,8 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
   }
 
   const stopCamera = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
     setCameraActive(false);
   }, []);
-
-  useEffect(() => {
-    return () => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-      }
-    };
-  }, []);
-
-  // Camera barcode scanner effect
-  useEffect(() => {
-    if (!cameraActive) return;
-    let cancelled = false;
-    let timerId: number | null = null;
-
-    async function startCamera() {
-      setCameraNote('');
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraNote('Este dispositivo no permite acceder a la cámara desde el navegador.');
-        setCameraActive(false);
-        return;
-      }
-
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
-        });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-        }
-
-        const DetectorCtor = (
-          window as unknown as {
-            BarcodeDetector?: new (opts: { formats: string[] }) => BarcodeDetectorLike;
-          }
-        ).BarcodeDetector;
-
-        if (!DetectorCtor) {
-          setCameraNote(
-            'Cámara activa. Si tu navegador no lee códigos automáticamente, usa un lector USB/Bluetooth o toca el producto abajo.',
-          );
-          return;
-        }
-
-        const detector = new DetectorCtor({
-          formats: ['ean_13', 'ean_8', 'code_128', 'upc_a', 'qr_code'],
-        });
-
-        const scanLoop = async () => {
-          if (cancelled || !videoRef.current) return;
-          try {
-            if (videoRef.current.readyState >= 2) {
-              const results = await detector.detect(videoRef.current);
-              const raw = results[0]?.rawValue;
-              const now = Date.now();
-              if (raw && now - lastScannedAtRef.current > 1400) {
-                lastScannedAtRef.current = now;
-                resolveCodeAndAdd(raw);
-              }
-            }
-          } catch {
-            // Keep scanning on transient frame errors
-          }
-          if (!cancelled) {
-            timerId = window.setTimeout(scanLoop, 350);
-          }
-        };
-
-        void scanLoop();
-      } catch {
-        setCameraNote('No se otorgó permiso de cámara. Puedes seguir usando lector USB o teclado.');
-        setCameraActive(false);
-      }
-    }
-
-    void startCamera();
-
-    return () => {
-      cancelled = true;
-      if (timerId !== null) window.clearTimeout(timerId);
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
-      }
-    };
-  }, [cameraActive, resolveCodeAndAdd]);
 
   async function handleCheckoutAndPrint() {
     if (ticketItems.length === 0) return;
@@ -534,24 +488,11 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
 
                 <button
                   type="button"
-                  onClick={() => (cameraActive ? stopCamera() : setCameraActive(true))}
-                  className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
-                    cameraActive
-                      ? 'bg-[#C81E1E] text-white hover:bg-[#A61717]'
-                      : 'btn-gold text-[#0A2E17]'
-                  }`}
+                  onClick={() => setCameraActive(true)}
+                  className="btn-gold min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0A2E17] rounded-xl transition-all whitespace-nowrap"
                 >
-                  {cameraActive ? (
-                    <>
-                      <CameraOff className="w-4 h-4" aria-hidden="true" />
-                      Apagar cámara
-                    </>
-                  ) : (
-                    <>
-                      <Camera className="w-4 h-4" aria-hidden="true" />
-                      Usar cámara
-                    </>
-                  )}
+                  <Camera className="w-4 h-4" aria-hidden="true" />
+                  Escanear cámara / QR
                 </button>
               </div>
 
@@ -562,8 +503,8 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
                     type="text"
                     value={scanInput}
                     onChange={(e) => setScanInput(e.target.value)}
-                    placeholder="Escanea código (ej. 740100100004) o escribe producto y pulsa Enter..."
-                    aria-label="Código de barras o nombre de producto"
+                    placeholder="Escanea código o QR (ej. 740100100004) o escribe producto y pulsa Enter..."
+                    aria-label="Código de barras, QR o nombre de producto"
                     className="flex-1 min-h-[48px] px-4 py-2.5 bg-white border border-[#DFD7BF] rounded-xl font-mono text-sm text-[#0A2E17] focus:border-[#0E9F4A] focus:ring-2 focus:ring-[#0E9F4A]/15 focus:outline-none transition-all"
                   />
                   <button
@@ -573,27 +514,6 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
                     Agregar al ticket
                   </button>
                 </form>
-
-                {cameraActive && (
-                  <div className="rounded-xl overflow-hidden border-2 border-[#0D7A3A] bg-black relative">
-                    <video
-                      ref={videoRef}
-                      muted
-                      playsInline
-                      className="w-full max-h-56 object-cover"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-x-10 top-1/2 -translate-y-1/2 h-0.5 bg-[#FDE047] shadow-[0_0_8px_#FDE047]"
-                    />
-                  </div>
-                )}
-
-                {cameraNote && (
-                  <p className="text-xs font-medium text-[#664A0E] bg-[#FEF3C7] border border-[#D97706]/30 rounded-lg px-3 py-2">
-                    {cameraNote}
-                  </p>
-                )}
 
                 {/* Quick-tap POS Catalog Grid */}
                 <div className="space-y-2.5">
@@ -648,7 +568,10 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
           </section>
 
           {/* RIGHT: Active POS Ticket + Cash/Change + Print */}
-          <section className="lg:col-span-5 surface-card rounded-3xl overflow-hidden">
+          <section
+            ref={ticketSectionRef}
+            className="lg:col-span-5 surface-card rounded-3xl overflow-hidden scroll-mt-20"
+          >
             <div className="bg-gradient-to-r from-[#061D0F] via-[#0A2E17] to-[#114324] text-white px-5 py-4 flex items-center justify-between gap-3 border-b border-[#FDE047]/35">
               <div>
                 <h2 className="font-display text-lg font-bold text-[#FDE047]">Ticket en Caja</h2>
@@ -740,6 +663,7 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
                   Efectivo recibido (Lps)
                 </label>
                 <input
+                  ref={cashFieldRef}
                   id="pos-cash"
                   type="number"
                   min={0}
@@ -832,10 +756,6 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
                   const isBusy = busyOrderId === order.id;
                   const orderPhone =
                     order.customerPhone || customerPhoneByUid.get(order.customerUid) || '';
-                  const whatsappUrl = buildWhatsAppContactUrl(
-                    orderPhone,
-                    `Hola ${order.customerName}, te saludamos de Pulpería La Estación 67. Te escribimos para coordinar la entrega de tu pedido #${order.id.slice(0, 8).toUpperCase()} (${order.itemsSummary}) por ${formatLps(order.total)} en ${order.address}.`,
-                  );
                   return (
                     <article key={order.id} className="py-5 first:pt-1 last:pb-0 space-y-3">
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -875,17 +795,16 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
                       <p className="text-sm font-medium text-[#0A2E17]">{order.itemsSummary}</p>
 
                       <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                        {whatsappUrl && (
-                          <a
-                            href={whatsappUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 bg-[#16A34A] text-white text-xs font-bold rounded-xl hover:bg-[#15803D] shadow-xs transition-colors whitespace-nowrap"
-                          >
-                            <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            WhatsApp al cliente
-                          </a>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInvoiceShareTarget({ order, phone: orderPhone })
+                          }
+                          className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 bg-[#16A34A] text-white text-xs font-bold rounded-xl hover:bg-[#15803D] shadow-xs transition-colors whitespace-nowrap"
+                        >
+                          <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          WhatsApp / Factura
+                        </button>
                         <button
                           type="button"
                           disabled={isBusy}
@@ -927,10 +846,32 @@ export function CajaLocalSection({ onChangeRole }: CajaLocalSectionProps) {
           </div>
 
           <ThermalReceipt receipt={activeReceipt} onClose={() => setActiveReceipt(null)} />
+          <OrderInvoiceShareModal
+            order={invoiceShareTarget?.order ?? null}
+            customerPhone={invoiceShareTarget?.phone}
+            onClose={() => setInvoiceShareTarget(null)}
+          />
           <BluetoothPrinterModal
             open={printerModalOpen}
             onClose={() => setPrinterModalOpen(false)}
             onPrinterChange={(nextPrinter) => setSavedPrinter(nextPrinter)}
+          />
+          <VendorPosScannerModal
+            open={cameraActive}
+            ticketItems={ticketItems}
+            productPhotos={productPhotos}
+            ticketTotal={ticketTotal}
+            ticketUnitCount={ticketUnitCount}
+            onScanCode={(code) => resolveCodeAndAdd(code, true)}
+            onUpdateQty={updateTicketQty}
+            onRemoveItem={removeTicketLine}
+            onClearTicket={() => {
+              setTicketItems([]);
+              setCashInput('');
+            }}
+            onQuote={handleQuoteFromScanner}
+            onProceedToCheckout={handleProceedToCheckoutFromScanner}
+            onClose={() => setCameraActive(false)}
           />
         </AdminAccessGate>
       </main>

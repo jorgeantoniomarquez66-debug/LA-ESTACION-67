@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -13,8 +13,10 @@ import {
   Pencil,
   Plus,
   QrCode,
+  ScanBarcode,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import {
   EXPIRY_WARNING_DAYS,
@@ -29,6 +31,7 @@ import {
 } from '../data/catalog';
 import { useStore } from '../context/StoreContext';
 import { AdminAccessGate } from './AdminAccessGate';
+import { BarcodeQrScannerModal } from './BarcodeQrScannerModal';
 import { CustomerHistoryDirectory } from './CustomerHistoryDirectory';
 import { GerenteAdsStudio } from './GerenteAdsStudio';
 import { GerenteCategoriesManager } from './GerenteCategoriesManager';
@@ -93,6 +96,15 @@ export function GerenteSection({ onChangeRole }: GerenteSectionProps) {
   const [newPhotoUrl, setNewPhotoUrl] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
+  // Barcode / QR scanner + duplicate product confirmation state
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [duplicateMatch, setDuplicateMatch] = useState<{ code: string; product: Product } | null>(
+    null,
+  );
+  const [quickRestockQty, setQuickRestockQty] = useState('1');
+  const [quickRestocking, setQuickRestocking] = useState(false);
+  const newNameInputRef = useRef<HTMLInputElement | null>(null);
+
   // Vendor management form state
   const [vendorName, setVendorName] = useState('');
   const [vendorEmail, setVendorEmail] = useState('');
@@ -100,6 +112,52 @@ export function GerenteSection({ onChangeRole }: GerenteSectionProps) {
 
   // Out-of-stock visibility toggle busy state
   const [togglingVisibility, setTogglingVisibility] = useState(false);
+
+  function handleScannedInventoryCode(rawCode: string) {
+    const cleaned = rawCode.trim().slice(0, 120);
+    if (!cleaned) return;
+    setScannerOpen(false);
+
+    const existing = products.find(
+      (p) => p.barcode.trim().length > 0 && p.barcode.trim().toLowerCase() === cleaned.toLowerCase(),
+    );
+
+    if (existing) {
+      setQuickRestockQty('1');
+      setDuplicateMatch({ code: cleaned, product: existing });
+      return;
+    }
+
+    setNewBarcode(cleaned);
+    setShowAddProduct(true);
+    notify(
+      'success',
+      'Código escaneado correctamente',
+      `Código ${cleaned} listo. Completa el nombre y precio para guardarlo.`,
+    );
+    window.setTimeout(() => {
+      newNameInputRef.current?.focus();
+    }, 120);
+  }
+
+  async function handleQuickRestockDuplicate(event: FormEvent) {
+    event.preventDefault();
+    if (!duplicateMatch) return;
+    const delta = Math.max(1, Math.floor(Number(quickRestockQty) || 0));
+    setQuickRestocking(true);
+    try {
+      const ok = await restockProduct(
+        duplicateMatch.product.id,
+        delta,
+        duplicateMatch.product.expiryDate,
+      );
+      if (ok) {
+        setDuplicateMatch(null);
+      }
+    } finally {
+      setQuickRestocking(false);
+    }
+  }
 
   const vendorPosUrl = useMemo(() => {
     if (typeof window === 'undefined') return '?modo=vendedor';
@@ -442,23 +500,44 @@ export function GerenteSection({ onChangeRole }: GerenteSectionProps) {
                       controla tus vencimientos.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={isCloudCatalogEmpty}
-                    onClick={() => setShowAddProduct((v) => !v)}
-                    className="btn-emerald min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-white text-sm font-bold rounded-xl disabled:opacity-40 whitespace-nowrap"
-                  >
-                    <Plus className="w-4 h-4" aria-hidden="true" />
-                    {showAddProduct ? 'Cerrar formulario' : 'Nuevo producto'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isCloudCatalogEmpty}
+                      onClick={() => setScannerOpen(true)}
+                      className="btn-gold min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-[#0A2E17] text-sm font-bold rounded-xl disabled:opacity-40 whitespace-nowrap"
+                    >
+                      <ScanBarcode className="w-4 h-4" aria-hidden="true" />
+                      Escanear código / QR
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isCloudCatalogEmpty}
+                      onClick={() => setShowAddProduct((v) => !v)}
+                      className="btn-emerald min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-white text-sm font-bold rounded-xl disabled:opacity-40 whitespace-nowrap"
+                    >
+                      <Plus className="w-4 h-4" aria-hidden="true" />
+                      {showAddProduct ? 'Cerrar formulario' : 'Nuevo producto'}
+                    </button>
+                  </div>
                 </div>
 
                 {/* Collapsible Add New Product Form */}
                 {showAddProduct && (
                   <section className="surface-card rounded-3xl p-6 space-y-5">
-                    <h3 className="font-display text-lg font-bold text-[#0A2E17]">
-                      Agregar producto nuevo al catálogo
-                    </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <h3 className="font-display text-lg font-bold text-[#0A2E17]">
+                        Agregar producto nuevo al catálogo
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setScannerOpen(true)}
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#FEF3C7] border border-[#D97706]/35 hover:bg-[#FDE047] text-[#0A2E17] text-xs font-bold rounded-xl transition-colors whitespace-nowrap"
+                      >
+                        <ScanBarcode className="w-4 h-4 text-[#0D7A3A]" aria-hidden="true" />
+                        Escanear barras o QR
+                      </button>
+                    </div>
 
                     <ProductPhotoCapture
                       photoUrl={newPhotoUrl}
@@ -472,6 +551,7 @@ export function GerenteSection({ onChangeRole }: GerenteSectionProps) {
                         <div className="space-y-1">
                           <label className="block text-xs font-bold text-[#0A2E17]">Nombre</label>
                           <input
+                            ref={newNameInputRef}
                             type="text"
                             required
                             maxLength={80}
@@ -565,16 +645,26 @@ export function GerenteSection({ onChangeRole }: GerenteSectionProps) {
 
                         <div className="space-y-1">
                           <label className="block text-xs font-bold text-[#0A2E17]">
-                            Código de barras (escáner)
+                            Código de barras / QR
                           </label>
-                          <input
-                            type="text"
-                            maxLength={40}
-                            value={newBarcode}
-                            onChange={(e) => setNewBarcode(e.target.value)}
-                            placeholder="Opcional (automático)"
-                            className="w-full px-3 py-2.5 bg-white border border-[#D8D1BA] rounded-xl font-mono text-sm"
-                          />
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              maxLength={120}
+                              value={newBarcode}
+                              onChange={(e) => setNewBarcode(e.target.value)}
+                              placeholder="Opcional o escanea"
+                              className="flex-1 min-w-0 px-3 py-2.5 bg-white border border-[#D8D1BA] rounded-xl font-mono text-sm"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setScannerOpen(true)}
+                              aria-label="Escanear código de barras o QR con cámara"
+                              className="min-h-[42px] min-w-[42px] px-2.5 bg-[#ECFDF5] border border-[#0D7A3A]/30 hover:bg-[#DCFCE7] text-[#0D7A3A] rounded-xl flex items-center justify-center shrink-0 transition-colors"
+                            >
+                              <ScanBarcode className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
 
                         <div className="space-y-1">
@@ -1150,6 +1240,144 @@ export function GerenteSection({ onChangeRole }: GerenteSectionProps) {
           onClose={() => setEditingProduct(null)}
           onSave={updateProductDetails}
         />
+      )}
+
+      <BarcodeQrScannerModal
+        open={scannerOpen}
+        title="Registrar o buscar por código / QR"
+        subtitle="Si el código ya existe te preguntaremos si deseas editar el producto; si es nuevo lo llenaremos automáticamente."
+        onDetected={handleScannedInventoryCode}
+        onClose={() => setScannerOpen(false)}
+      />
+
+      {duplicateMatch && (
+        <div
+          className="fixed inset-0 z-50 bg-[#061D0F]/75 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="duplicate-barcode-title"
+          onClick={() => setDuplicateMatch(null)}
+        >
+          <div
+            className="w-full sm:max-w-md bg-[#FFFDF9] rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden ring-1 ring-[#FDE047]/40"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-gradient-to-r from-[#072613] via-[#0D5B2B] to-[#0D7A3A] text-white flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3
+                  id="duplicate-barcode-title"
+                  className="font-display text-lg font-bold leading-tight"
+                >
+                  Este código ya existe
+                </h3>
+                <p className="text-xs text-[#FEF08A] truncate font-mono mt-0.5">
+                  {duplicateMatch.code}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDuplicateMatch(null)}
+                aria-label="Cerrar confirmación"
+                className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-5 space-y-4">
+              <div className="flex items-center gap-3.5 bg-[#FAF7F0] border border-[#E5DEC9] rounded-2xl p-3.5">
+                <div className="w-14 h-14 rounded-xl bg-white ring-1 ring-[#0A2E17]/10 flex items-center justify-center overflow-hidden shrink-0">
+                  <ProductArtwork
+                    iconKey={duplicateMatch.product.iconKey}
+                    photoUrl={productPhotos[duplicateMatch.product.id]}
+                    alt={duplicateMatch.product.name}
+                    className={productPhotos[duplicateMatch.product.id] ? 'w-14 h-14' : 'w-11 h-11'}
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-display text-base font-bold text-[#0A2E17] truncate">
+                    {duplicateMatch.product.name}
+                  </p>
+                  <p className="text-xs text-[#3A5643]">
+                    Precio:{' '}
+                    <strong className="font-mono text-[#0D7A3A]">
+                      {formatLps(duplicateMatch.product.price)}
+                    </strong>{' '}
+                    · Stock actual:{' '}
+                    <strong className="font-mono text-[#0A2E17]">
+                      {duplicateMatch.product.stock}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-sm font-semibold text-[#0A2E17]">
+                ¿Quieres editar este producto existente o sumarle stock ahora?
+              </p>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const target = duplicateMatch.product;
+                  setDuplicateMatch(null);
+                  setEditingProduct(target);
+                }}
+                className="btn-emerald w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-white text-sm font-bold rounded-xl"
+              >
+                <Pencil className="w-4 h-4" aria-hidden="true" />
+                Sí, editar producto existente
+              </button>
+
+              <form
+                onSubmit={handleQuickRestockDuplicate}
+                className="flex items-center gap-2 bg-[#ECFDF5] border border-[#0D7A3A]/25 rounded-xl p-2"
+              >
+                <span className="text-xs font-bold text-[#0D7A3A] pl-1.5 whitespace-nowrap">
+                  Sumar stock:
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={10000}
+                  value={quickRestockQty}
+                  onChange={(e) => setQuickRestockQty(e.target.value)}
+                  aria-label="Cantidad de stock a sumar"
+                  className="w-20 min-h-[40px] px-2.5 py-1.5 bg-white border border-[#D8D1BA] rounded-lg font-mono text-sm font-bold text-center tabular-nums"
+                />
+                <button
+                  type="submit"
+                  disabled={quickRestocking}
+                  className="btn-gold flex-1 min-h-[40px] px-3 py-1.5 text-[#0A2E17] text-xs font-bold rounded-lg disabled:opacity-50 whitespace-nowrap"
+                >
+                  {quickRestocking ? 'Sumando...' : '+ Sumar ahora'}
+                </button>
+              </form>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const code = duplicateMatch.code;
+                    setDuplicateMatch(null);
+                    setNewBarcode(code);
+                    setShowAddProduct(true);
+                    window.setTimeout(() => newNameInputRef.current?.focus(), 120);
+                  }}
+                  className="text-xs font-bold text-[#3A5643] hover:text-[#0D7A3A] underline"
+                >
+                  Crear producto nuevo de todos modos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDuplicateMatch(null)}
+                  className="min-h-[38px] px-3.5 py-1.5 text-xs font-bold text-[#3A5643] hover:bg-[#EFEAD8] rounded-lg transition-colors"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

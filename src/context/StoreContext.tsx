@@ -27,7 +27,9 @@ import {
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
+  completeGoogleRedirectSignIn,
   db,
+  describeGoogleAuthError,
   handleFirestoreError,
   OperationType,
   signInWithGoogle,
@@ -38,6 +40,7 @@ import {
   DEFAULT_CATEGORIES,
   DEFAULT_STORE_SETTINGS,
   INITIAL_PRODUCTS,
+  QUICK_ACCESS_CATEGORIES,
   SNACK_PRODUCTS,
   formatLps,
   formatWhatsAppPhone,
@@ -62,11 +65,19 @@ import {
   type VendorAccount,
 } from '../data/catalog';
 
+export interface ToastOptions {
+  durationMs?: number;
+  compact?: boolean;
+  replaceKey?: string;
+}
+
 export interface ToastNotice {
   id: number;
   tone: 'success' | 'error' | 'info';
   title: string;
   detail?: string;
+  compact?: boolean;
+  replaceKey?: string;
 }
 
 export interface NewProductInput {
@@ -169,7 +180,12 @@ interface StoreContextValue {
   isFavorite: (productId: string) => boolean;
   toasts: ToastNotice[];
   dismissToast: (id: number) => void;
-  notify: (tone: ToastNotice['tone'], title: string, detail?: string) => void;
+  notify: (
+    tone: ToastNotice['tone'],
+    title: string,
+    detail?: string,
+    options?: ToastOptions,
+  ) => void;
   loginWithGoogle: () => Promise<User | null>;
   logout: () => Promise<void>;
   addToCart: (product: Product) => void;
@@ -298,12 +314,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const notify = useCallback(
-    (tone: ToastNotice['tone'], title: string, detail?: string) => {
+    (
+      tone: ToastNotice['tone'],
+      title: string,
+      detail?: string,
+      options?: ToastOptions,
+    ) => {
       const id = Date.now() + Math.floor(Math.random() * 1000);
-      setToasts((prev) => [...prev.slice(-2), { id, tone, title, detail }]);
+      const durationMs = options?.durationMs ?? 4200;
+      const compact = Boolean(options?.compact);
+      const replaceKey = options?.replaceKey;
+
+      setToasts((prev) => {
+        const filtered = replaceKey
+          ? prev.filter((item) => item.replaceKey !== replaceKey)
+          : prev;
+        return [...filtered.slice(-2), { id, tone, title, detail, compact, replaceKey }];
+      });
+
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((item) => item.id !== id));
-      }, 4200);
+      }, durationMs);
     },
     [],
   );
@@ -343,6 +374,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (productId: string) => favoriteIds.includes(productId),
     [favoriteIds],
   );
+
+  // Complete any pending Google redirect sign-in on standalone mobile browsers / PWAs
+  useEffect(() => {
+    void completeGoogleRedirectSignIn().then((cred) => {
+      if (cred?.user) {
+        notify('success', 'Sesión iniciada', cred.user.displayName || cred.user.email || undefined);
+      }
+    });
+  }, [notify]);
 
   // Auth readiness & separate Owner vs Local Vendor RBAC checks
   useEffect(() => {
@@ -873,8 +913,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [authReady, userUid, isAdmin]);
 
   const categories = useMemo<CatalogCategory[]>(() => {
-    if (cloudCategories.length === 0) return DEFAULT_CATEGORIES;
-    return cloudCategories;
+    const base = cloudCategories.length === 0 ? DEFAULT_CATEGORIES : cloudCategories;
+    const existingIds = new Set(base.map((c) => c.id.toLowerCase()));
+    const existingNames = new Set(
+      base.map((c) =>
+        c.name
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .trim(),
+      ),
+    );
+    const extras = QUICK_ACCESS_CATEGORIES.filter((q) => {
+      const normName = q.name
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+      return !existingIds.has(q.id) && !existingNames.has(normName);
+    });
+    return [...base, ...extras];
   }, [cloudCategories]);
 
   const visibleCategories = useMemo<CatalogCategory[]>(
@@ -927,12 +985,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setAuthBusy(true);
     try {
       const cred = await signInWithGoogle();
+      if (!cred) {
+        // Redirecting to Google Sign-In in standalone mobile browser
+        return null;
+      }
       notify('success', 'Sesión iniciada', cred.user.displayName || cred.user.email || undefined);
       return cred.user;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'No se pudo iniciar sesión';
-      if (!msg.includes('popup-closed-by-user')) {
-        notify('error', 'No se pudo iniciar sesión', 'Intenta nuevamente con tu cuenta de Google.');
+      const info = describeGoogleAuthError(err);
+      if (!info.cancelled) {
+        notify('error', info.title, info.detail);
       }
       return null;
     } finally {
@@ -963,7 +1025,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         return { ...prev, [product.id]: current + 1 };
       });
-      notify('success', `Agregado: ${product.name}`, `Lps ${product.price}`);
+      notify('success', `Agregado · ${product.name}`, undefined, {
+        durationMs: 1000,
+        compact: true,
+        replaceKey: 'cart-add',
+      });
     },
     [notify],
   );
@@ -1730,7 +1796,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         notify('info', 'Sincroniza el catálogo primero');
         return false;
       }
-      const barcode = sanitizeText(rawBarcode, 40);
+      const barcode = sanitizeText(rawBarcode, 120);
       const expiryDate = /^\d{4}-\d{2}-\d{2}$/.test(rawExpiryDate.trim())
         ? rawExpiryDate.trim()
         : '';
@@ -1763,7 +1829,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const unit = sanitizeText(input.unit || 'Unidad', 40);
       const price = Math.max(1, Math.min(100000, Number(input.price)));
       const costPrice = Math.max(0, Math.min(100000, Number(input.costPrice) || 0));
-      const barcode = sanitizeText(input.barcode, 40);
+      const barcode = sanitizeText(input.barcode, 120);
       const expiryDate = /^\d{4}-\d{2}-\d{2}$/.test(input.expiryDate.trim())
         ? input.expiryDate.trim()
         : '';
@@ -1818,7 +1884,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const stock = Math.max(0, Math.min(100000, Math.floor(Number(input.stock))));
       const barcode = sanitizeText(
         input.barcode || `740100${Date.now().toString().slice(-6)}`,
-        40,
+        120,
       );
       const expiryDate = /^\d{4}-\d{2}-\d{2}$/.test(input.expiryDate.trim())
         ? input.expiryDate.trim()

@@ -256,6 +256,12 @@ export const DEFAULT_CATEGORIES: CatalogCategory[] = [
   { id: 'hogar', name: 'Hogar', order: 4, visible: true },
 ];
 
+export const QUICK_ACCESS_CATEGORIES: CatalogCategory[] = [
+  { id: 'promociones', name: 'Promociones', order: 100, visible: true },
+  { id: 'gas_y_agua', name: 'Gas y Agua', order: 101, visible: true },
+  { id: 'farmacia', name: 'Farmacia', order: 102, visible: true },
+];
+
 export const CATEGORY_LABELS: Record<string, string> = {
   todos: 'Todos',
   snacks: 'Snacks',
@@ -263,6 +269,9 @@ export const CATEGORY_LABELS: Record<string, string> = {
   panaderia: 'Panadería',
   bebidas: 'Bebidas',
   hogar: 'Hogar',
+  promociones: 'Promociones',
+  gas_y_agua: 'Gas y Agua',
+  farmacia: 'Farmacia',
 };
 
 export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {

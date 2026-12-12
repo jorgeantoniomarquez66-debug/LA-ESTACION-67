@@ -1,7 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   Bike,
+  MapPin,
   MessageSquareText,
   Minus,
   Plus,
@@ -40,35 +42,25 @@ export function CartDrawer({
     placeCatalogOrder,
   } = useStore();
 
-  const [customerName, setCustomerName] = useState(
-    customerProfile?.fullName || user?.displayName || '',
-  );
-  const [address, setAddress] = useState(customerProfile?.address || '');
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<DeliveryOrder | null>(null);
 
-  useEffect(() => {
-    if (customerProfile) {
-      setCustomerName((prev) => prev || customerProfile.fullName);
-      setAddress((prev) =>
-        prev ||
-        (customerProfile.reference
-          ? `${customerProfile.address} (${customerProfile.reference})`
-          : customerProfile.address),
-      );
-    } else if (user?.displayName) {
-      setCustomerName((prev) => prev || user.displayName || '');
-    }
-  }, [customerProfile, user]);
+  const registeredName = (customerProfile?.fullName || user?.displayName || 'Cliente').trim();
+  const registeredAddress = customerProfile?.address
+    ? customerProfile.reference
+      ? `${customerProfile.address} (${customerProfile.reference})`
+      : customerProfile.address
+    : '';
 
-  async function handleConfirm(event: FormEvent) {
-    event.preventDefault();
+  async function handleConfirm() {
+    if (!registeredAddress && onOpenRegistration) {
+      onOpenRegistration();
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const created = await placeCatalogOrder(
-        customerName || customerProfile?.fullName || user?.displayName || 'Cliente',
-        address || customerProfile?.address || '',
-      );
+      const created = await placeCatalogOrder(registeredName, registeredAddress);
       if (created) {
         setReceipt(created);
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -91,26 +83,39 @@ export function CartDrawer({
 
   return (
     <div className="w-full max-w-3xl mx-auto space-y-5 pb-4">
-      {/* Refined Deep-Emerald Inline Cart Header (bottom tabs stay visible) */}
-      <section className="relative overflow-hidden bg-gradient-to-r from-[#08351A] via-[#0D6B33] to-[#0E9F4A] text-white rounded-3xl px-5 py-5 sm:px-6 flex items-center justify-between gap-3 shadow-[0_14px_32px_-14px_rgba(6,36,18,0.45)] ring-1 ring-[#FDE047]/30">
-        <div className="min-w-0">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold leading-tight">
-            {receipt ? 'Pedido Confirmado' : 'Tu Carrito'}
-          </h1>
-          <p className="text-xs sm:text-sm text-[#FEF08A] font-medium mt-1 inline-flex items-center gap-1.5 flex-wrap">
-            <Bike className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>
-              {storeSettings.deliveryFee <= 0
-                ? 'Envío gratis en moto'
-                : `Envío en moto ${formatLps(storeSettings.deliveryFee)}`}
-              {minOrderForDelivery > 0 && ` · Mínimo ${formatLps(minOrderForDelivery)}`}
-              {' · '}Entrega aprox. {storeSettings.deliveryTimeLabel}
-            </span>
-          </p>
-        </div>
+      {/* Refined Deep-Emerald Inline Cart Header with Prominent Back-to-Shopping Button */}
+      <section className="relative overflow-hidden bg-gradient-to-r from-[#08351A] via-[#0D6B33] to-[#0E9F4A] text-white rounded-3xl px-5 py-4 sm:px-6 sm:py-5 space-y-3.5 shadow-[0_14px_32px_-14px_rgba(6,36,18,0.45)] ring-1 ring-[#FDE047]/30">
+        {!receipt && (
+          <button
+            type="button"
+            onClick={onGoToCatalog}
+            className="w-full sm:w-auto min-h-[48px] px-4 py-2.5 rounded-2xl bg-[#FFFDF9] hover:bg-[#FEF08A] text-[#0A2E17] text-sm sm:text-base font-bold inline-flex items-center justify-center gap-2 shadow-sm ring-1 ring-[#FDE047]/65 active:scale-[0.99] transition-all whitespace-nowrap"
+          >
+            <ArrowLeft className="w-5 h-5 shrink-0" aria-hidden="true" />
+            <span>Regresar a compras</span>
+          </button>
+        )}
 
-        <div className="w-12 h-12 rounded-2xl bg-white/12 ring-1 ring-[#FDE047]/40 text-[#FDE047] flex items-center justify-center shrink-0">
-          <ShoppingCart className="w-6 h-6" aria-hidden="true" />
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold leading-tight">
+              {receipt ? 'Pedido Confirmado' : 'Tu Carrito'}
+            </h1>
+            <p className="text-xs sm:text-sm text-[#FEF08A] font-medium mt-1 inline-flex items-center gap-1.5 flex-wrap">
+              <Bike className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                {storeSettings.deliveryFee <= 0
+                  ? 'Envío gratis en moto'
+                  : `Envío en moto ${formatLps(storeSettings.deliveryFee)}`}
+                {minOrderForDelivery > 0 && ` · Mínimo ${formatLps(minOrderForDelivery)}`}
+                {' · '}Entrega aprox. {storeSettings.deliveryTimeLabel}
+              </span>
+            </p>
+          </div>
+
+          <div className="w-12 h-12 rounded-2xl bg-white/12 ring-1 ring-[#FDE047]/40 text-[#FDE047] flex items-center justify-center shrink-0">
+            <ShoppingCart className="w-6 h-6" aria-hidden="true" />
+          </div>
         </div>
 
         <div
@@ -172,9 +177,9 @@ export function CartDrawer({
             </section>
           )}
 
-          {/* Step 1: Review items with tactile buttons */}
+          {/* Review items with tactile buttons */}
           <section className="surface-card rounded-3xl p-5 space-y-2">
-            <p className="text-xs font-bold text-[#0D7A3A]">Paso 1 · Tus productos</p>
+            <p className="text-xs font-bold text-[#0D7A3A]">Tus productos</p>
             <ul className="divide-y divide-[#EFEAD8]">
               {cart.map(({ product, quantity }) => (
                 <li
@@ -236,66 +241,37 @@ export function CartDrawer({
             </ul>
           </section>
 
-          {/* Step 2: Delivery inputs */}
-          <form
-            id="checkout-form"
-            onSubmit={handleConfirm}
-            className="surface-card rounded-3xl p-5 sm:p-6 space-y-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-bold text-[#0D7A3A]">Paso 2 · ¿A dónde lo llevamos?</p>
-              {customerProfile ? (
-                <span className="text-xs font-semibold text-[#0D7A3A]">
-                  Datos de tu registro cargados
-                </span>
-              ) : (
-                onOpenRegistration && (
+          {/* Price Summary + Registered Delivery Summary + Confirm Order CTA */}
+          <section className="surface-card rounded-3xl p-5 sm:p-6 space-y-4">
+            {registeredAddress ? (
+              <div className="bg-[#FAF7F0] border border-[#E5DEC9] rounded-2xl px-4 py-3 flex items-start gap-2.5">
+                <MapPin className="w-4 h-4 text-[#0D7A3A] shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="min-w-0 text-xs sm:text-sm leading-snug">
+                  <p className="font-bold text-[#0A2E17] truncate">
+                    Entrega para {registeredName}
+                  </p>
+                  <p className="text-[#3A5643] break-words">
+                    {registeredAddress}
+                    {customerProfile?.phone ? ` · ${customerProfile.phone}` : ''}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              onOpenRegistration && (
+                <div className="bg-[#FEF2F2] border border-[#DC2626]/25 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+                  <p className="text-xs sm:text-sm font-semibold text-[#991B1B]">
+                    Completa tu dirección de registro para enviar el pedido.
+                  </p>
                   <button
                     type="button"
                     onClick={onOpenRegistration}
-                    className="text-xs font-bold text-[#C81E1E] underline hover:text-[#991B1B]"
+                    className="text-xs font-bold text-[#C81E1E] underline whitespace-nowrap shrink-0"
                   >
-                    Registrar mi dirección
+                    Completar datos
                   </button>
-                )
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="cart-name" className="block text-sm font-bold text-[#0A2E17]">
-                ¿Cuál es tu nombre?
-              </label>
-              <input
-                id="cart-name"
-                type="text"
-                maxLength={80}
-                required
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Ej. Doña María López"
-                className="w-full min-h-[50px] px-4 py-3 bg-white border border-[#DFD7BF] rounded-xl text-base text-[#0A2E17] focus:border-[#0E9F4A] focus:ring-2 focus:ring-[#0E9F4A]/15 focus:outline-none transition-all"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="cart-dir" className="block text-sm font-bold text-[#0A2E17]">
-                Barrio, Colonia o punto de entrega
-              </label>
-              <input
-                id="cart-dir"
-                type="text"
-                maxLength={160}
-                required
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder="Ej. Barrio Naco, frente a la escuela"
-                className="w-full min-h-[50px] px-4 py-3 bg-white border border-[#DFD7BF] rounded-xl text-base text-[#0A2E17] focus:border-[#0E9F4A] focus:ring-2 focus:ring-[#0E9F4A]/15 focus:outline-none transition-all"
-              />
-            </div>
-          </form>
-
-          {/* Price Summary + Confirm Order CTA */}
-          <section className="surface-card rounded-3xl p-5 sm:p-6 space-y-4">
+                </div>
+              )
+            )}
             <div className="space-y-2 text-base">
               <div className="flex justify-between text-[#3A5643]">
                 <span>Productos</span>
@@ -359,8 +335,8 @@ export function CartDrawer({
             )}
 
             <button
-              type="submit"
-              form="checkout-form"
+              type="button"
+              onClick={() => void handleConfirm()}
               disabled={submitting || authBusy || !meetsMinOrder}
               className="btn-gold w-full min-h-[54px] py-3.5 px-4 text-[#0A2E17] text-base font-bold rounded-2xl disabled:opacity-50 whitespace-nowrap"
             >

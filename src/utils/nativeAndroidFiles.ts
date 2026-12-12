@@ -137,10 +137,11 @@ export async function shareDataUrlToWhatsAppCrossPlatform(
     const file = new File([blob], fileName, { type: blob.type || 'image/png' });
 
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({
-        files: [file],
-        text: caption || undefined,
-      });
+      const shareData: ShareData = { files: [file] };
+      if (caption.trim()) {
+        shareData.text = caption.trim();
+      }
+      await navigator.share(shareData);
       return { ok: true };
     }
   } catch {

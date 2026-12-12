@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { LogOut, MapPin, MoreVertical, ShoppingCart } from 'lucide-react';
+import { LogOut, MoreVertical, PackageCheck, Search, Store, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 
 export type ActiveTab = 'catalogo' | 'carrito' | 'pedidos';
@@ -7,7 +7,11 @@ export type ActiveTab = 'catalogo' | 'carrito' | 'pedidos';
 interface TopBarProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
-  cartItemCount: number;
+  searchOpen: boolean;
+  searchTerm: string;
+  onToggleSearch: () => void;
+  onSearchChange: (value: string) => void;
+  onCloseSearch: () => void;
   onSecretBrandTap?: () => void;
 }
 
@@ -16,7 +20,17 @@ const DESKTOP_NAV_ITEMS: { id: Exclude<ActiveTab, 'carrito'>; label: string }[] 
   { id: 'pedidos', label: 'Mis Pedidos' },
 ];
 
-function ClientOverflowMenu({ onLogout }: { onLogout: () => void }) {
+function ClientOverflowMenu({
+  activeTab,
+  onSelectTab,
+  canLogout,
+  onLogout,
+}: {
+  activeTab: ActiveTab;
+  onSelectTab: (tab: ActiveTab) => void;
+  canLogout: boolean;
+  onLogout: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -59,21 +73,60 @@ function ClientOverflowMenu({ onLogout }: { onLogout: () => void }) {
       {open && (
         <div
           role="menu"
-          aria-label="Opciones de cuenta"
-          className="surface-card absolute right-0 mt-2 w-48 text-[#0A2E17] rounded-2xl shadow-[0_18px_36px_-12px_rgba(10,46,23,0.28)] py-1.5 z-50"
+          aria-label="Menú de opciones"
+          className="surface-card absolute right-0 mt-2 w-52 text-[#0A2E17] rounded-2xl shadow-[0_18px_36px_-12px_rgba(10,46,23,0.3)] p-1.5 z-50 space-y-0.5"
         >
           <button
             type="button"
             role="menuitem"
             onClick={() => {
               setOpen(false);
-              onLogout();
+              onSelectTab('catalogo');
             }}
-            className="w-full min-h-[44px] px-4 py-2.5 text-left text-sm font-bold text-[#C81E1E] hover:bg-[#FEF2F2] inline-flex items-center gap-2.5 transition-colors rounded-xl"
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-left text-sm font-bold inline-flex items-center gap-2.5 transition-colors rounded-xl ${
+              activeTab === 'catalogo'
+                ? 'bg-[#ECFDF5] text-[#0D7A3A]'
+                : 'text-[#0A2E17] hover:bg-[#FAF7F0]'
+            }`}
           >
-            <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
-            Cerrar sesión
+            <Store className="w-4 h-4 shrink-0" aria-hidden="true" />
+            Catálogo
           </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onSelectTab('pedidos');
+            }}
+            className={`w-full min-h-[44px] px-3.5 py-2.5 text-left text-sm font-bold inline-flex items-center gap-2.5 transition-colors rounded-xl ${
+              activeTab === 'pedidos'
+                ? 'bg-[#ECFDF5] text-[#0D7A3A]'
+                : 'text-[#0A2E17] hover:bg-[#FAF7F0]'
+            }`}
+          >
+            <PackageCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+            Mis Pedidos
+          </button>
+
+          {canLogout && (
+            <>
+              <div className="my-1 border-t border-[#E5DEC9]" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onLogout();
+                }}
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-sm font-bold text-[#C81E1E] hover:bg-[#FEF2F2] inline-flex items-center gap-2.5 transition-colors rounded-xl"
+              >
+                <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Cerrar sesión
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -83,11 +136,25 @@ function ClientOverflowMenu({ onLogout }: { onLogout: () => void }) {
 export function TopBar({
   activeTab,
   onSelectTab,
-  cartItemCount,
+  searchOpen,
+  searchTerm,
+  onToggleSearch,
+  onSearchChange,
+  onCloseSearch,
   onSecretBrandTap,
 }: TopBarProps) {
-  const { activeCustomerUid, logout, storeSettings } = useStore();
+  const { activeCustomerUid, logout } = useStore();
   const tapTimesRef = useRef<number[]>([]);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (searchOpen) {
+      const timer = window.setTimeout(() => {
+        searchInputRef.current?.focus();
+      }, 40);
+      return () => window.clearTimeout(timer);
+    }
+  }, [searchOpen]);
 
   function handleBrandClick() {
     const now = Date.now();
@@ -103,6 +170,8 @@ export function TopBar({
 
     onSelectTab('catalogo');
   }
+
+  const hasSearchQuery = searchTerm.trim().length > 0;
 
   return (
     <header className="sticky top-0 z-30 header-emerald text-white pt-safe">
@@ -173,36 +242,36 @@ export function TopBar({
           })}
         </nav>
 
-        <div className="justify-self-end flex items-center gap-2 shrink-0">
+        <div className="justify-self-end flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => onSelectTab('carrito')}
-            aria-current={activeTab === 'carrito' ? 'page' : undefined}
-            className={`inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold rounded-xl whitespace-nowrap shrink-0 min-h-[44px] ${
-              activeTab === 'carrito'
-                ? 'bg-white text-[#0A2E17] ring-2 ring-[#FDE047] shadow-md transition-colors'
-                : 'btn-gold text-[#0A2E17]'
+            onClick={onToggleSearch}
+            aria-label={searchOpen ? 'Cerrar buscador' : 'Buscar productos'}
+            aria-expanded={searchOpen}
+            className={`min-h-[44px] min-w-[44px] rounded-xl inline-flex items-center justify-center transition-colors shrink-0 ${
+              searchOpen || hasSearchQuery
+                ? 'bg-[#FDE047] text-[#0A2E17] shadow-xs'
+                : 'bg-white/12 text-white hover:bg-white/20 ring-1 ring-white/15'
             }`}
           >
-            <ShoppingCart className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Carrito</span>
-            {cartItemCount > 0 && (
-              <span className="font-mono tabular-nums text-xs px-2 py-0.5 rounded-md bg-[#0A2E17] text-[#FDE047]">
-                {cartItemCount}
-              </span>
-            )}
+            <Search className="w-5 h-5" aria-hidden="true" />
           </button>
 
-          {activeCustomerUid && <ClientOverflowMenu onLogout={() => void logout()} />}
+          <ClientOverflowMenu
+            activeTab={activeTab}
+            onSelectTab={onSelectTab}
+            canLogout={Boolean(activeCustomerUid)}
+            onLogout={() => void logout()}
+          />
         </div>
       </div>
 
-      {/* Compact Mobile Top Bar (< md) */}
-      <div className="md:hidden w-full max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+      {/* Compact Mobile Top Bar (< md): Brand on Left, Search Magnifier + 3-Dot Menu on Top-Right */}
+      <div className="md:hidden w-full max-w-6xl mx-auto px-3 h-[52px] flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={handleBrandClick}
-          className="inline-flex items-center gap-2.5 min-w-0 text-left"
+          className="inline-flex items-center gap-2 min-w-0 text-left"
         >
           <span className="w-8 h-8 rounded-lg bg-white/10 ring-1 ring-[#FDE047]/45 flex items-center justify-center shrink-0">
             <svg viewBox="0 0 38 38" className="w-6 h-6" fill="none" aria-hidden="true">
@@ -232,26 +301,71 @@ export function TopBar({
               />
             </svg>
           </span>
-          <div className="leading-tight truncate">
-            <p className="font-display text-sm font-bold text-[#FDE047] truncate">Pulpería</p>
-            <p className="font-display text-xs font-bold text-white truncate">La Estación 67</p>
-          </div>
+          <span className="font-display text-sm font-bold text-white truncate">
+            <span className="text-[#FDE047]">Pulpería</span> La Estación 67
+          </span>
         </button>
 
-        <div className="inline-flex items-center gap-1 shrink-0 -mr-2">
-          <div className="inline-flex items-center gap-1.5 text-right shrink-0 pr-0.5">
-            <MapPin className="w-3.5 h-3.5 text-[#FDE047] shrink-0" aria-hidden="true" />
-            <div className="leading-tight">
-              <p className="text-[11px] font-bold text-white whitespace-nowrap">
-                Entrega {storeSettings.deliveryTimeLabel}
-              </p>
-              <p className="text-[10px] text-[#FEF08A]/95 whitespace-nowrap">Barrio Naco, Cortés</p>
-            </div>
-          </div>
+        <div className="inline-flex items-center gap-0.5 shrink-0 -mr-1.5">
+          <button
+            type="button"
+            onClick={onToggleSearch}
+            aria-label={searchOpen ? 'Cerrar buscador' : 'Buscar productos'}
+            aria-expanded={searchOpen}
+            className={`min-h-[44px] min-w-[44px] rounded-xl inline-flex items-center justify-center transition-colors shrink-0 ${
+              searchOpen || hasSearchQuery
+                ? 'bg-[#FDE047] text-[#0A2E17]'
+                : 'text-white hover:bg-white/15 active:bg-white/25'
+            }`}
+          >
+            <Search className="w-5 h-5" aria-hidden="true" />
+          </button>
 
-          {activeCustomerUid && <ClientOverflowMenu onLogout={() => void logout()} />}
+          <ClientOverflowMenu
+            activeTab={activeTab}
+            onSelectTab={onSelectTab}
+            canLogout={Boolean(activeCustomerUid)}
+            onLogout={() => void logout()}
+          />
         </div>
       </div>
+
+      {/* Collapsible Top Search Bar (triggered by top-right magnifying glass) */}
+      {searchOpen && (
+        <div className="bg-[#FFFDF9] border-t border-[#E5DEC9] text-[#0A2E17] shadow-md">
+          <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-2 flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search
+                className="w-4 h-4 text-[#0D7A3A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={searchTerm}
+                onChange={(e) => onSearchChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    onCloseSearch();
+                  }
+                }}
+                placeholder="Buscar papel, soda, huevos, pan, snacks..."
+                aria-label="Buscar productos en el catálogo"
+                className="w-full min-h-[42px] pl-9 pr-3 py-2 bg-[#FAF7F0] border border-[#DFD7BF] rounded-xl text-sm font-medium text-[#0A2E17] placeholder:text-[#5B7061] focus:border-[#0E9F4A] focus:bg-white focus:outline-none transition-colors"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={onCloseSearch}
+              aria-label="Cerrar búsqueda"
+              className="min-h-[42px] min-w-[42px] rounded-xl bg-[#FAF7F0] border border-[#DFD7BF] hover:bg-[#FEF3C7] text-[#0A2E17] inline-flex items-center justify-center shrink-0 transition-colors"
+            >
+              <X className="w-5 h-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

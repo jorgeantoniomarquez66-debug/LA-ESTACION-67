@@ -77,7 +77,7 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     function isValidOptionalBarcode(data) {
       return !('barcode' in data)
-        || (data.barcode is string && data.barcode.size() <= 40);
+        || (data.barcode is string && data.barcode.size() <= 120);
     }
 
     function isValidOptionalExpiryDate(data) {

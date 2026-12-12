@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
+import { ScanBarcode, X } from 'lucide-react';
 import {
   formatLps,
   resolveCategoryLabel,
@@ -7,6 +7,7 @@ import {
   type ProductCategory,
 } from '../data/catalog';
 import { useStore, type UpdateProductDetailsInput } from '../context/StoreContext';
+import { BarcodeQrScannerModal } from './BarcodeQrScannerModal';
 import { ProductPhotoCapture } from './ProductPhotoCapture';
 
 interface ProductEditModalProps {
@@ -35,6 +36,7 @@ export function ProductEditModal({
   const [photoPreview, setPhotoPreview] = useState<string | null>(existingPhotoUrl ?? null);
   const [photoDirty, setPhotoDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   const parsedCost = Number(costPrice) || 0;
   const parsedPrice = Number(price) || 0;
@@ -215,14 +217,26 @@ export function ProductEditModal({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#0A2E17]">Código de barras</label>
-              <input
-                type="text"
-                maxLength={40}
-                value={barcode}
-                onChange={(e) => setBarcode(e.target.value)}
-                className="w-full px-3 py-2.5 bg-white border border-[#D8D1BA] rounded-xl font-mono text-sm"
-              />
+              <label className="block text-xs font-bold text-[#0A2E17]">
+                Código de barras / QR
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={barcode}
+                  onChange={(e) => setBarcode(e.target.value)}
+                  className="flex-1 min-w-0 px-3 py-2.5 bg-white border border-[#D8D1BA] rounded-xl font-mono text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  aria-label="Escanear código de barras o QR"
+                  className="min-h-[42px] min-w-[42px] px-2.5 bg-[#ECFDF5] border border-[#0D7A3A]/30 hover:bg-[#DCFCE7] text-[#0D7A3A] rounded-xl flex items-center justify-center shrink-0 transition-colors"
+                >
+                  <ScanBarcode className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             <div className="space-y-1">
@@ -256,6 +270,17 @@ export function ProductEditModal({
           </div>
         </form>
       </div>
+
+      <BarcodeQrScannerModal
+        open={scannerOpen}
+        title="Actualizar código de barras o QR"
+        subtitle="Apunta al código de barras o QR para asignarlo a este producto."
+        onDetected={(code) => {
+          setBarcode(code.slice(0, 120));
+          setScannerOpen(false);
+        }}
+        onClose={() => setScannerOpen(false)}
+      />
     </div>
   );
 }
