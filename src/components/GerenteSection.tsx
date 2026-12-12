@@ -114,13 +114,14 @@ export function GerenteSection({ onChangeRole }: GerenteSectionProps) {
   const [togglingVisibility, setTogglingVisibility] = useState(false);
 
   function handleScannedInventoryCode(rawCode: string) {
-    const cleaned = rawCode.trim().slice(0, 120);
+    const cleaned = String(rawCode ?? '').trim().slice(0, 120);
     if (!cleaned) return;
     setScannerOpen(false);
 
-    const existing = products.find(
-      (p) => p.barcode.trim().length > 0 && p.barcode.trim().toLowerCase() === cleaned.toLowerCase(),
-    );
+    const existing = products.find((p) => {
+      const code = typeof p.barcode === 'string' ? p.barcode.trim() : '';
+      return code.length > 0 && code.toLowerCase() === cleaned.toLowerCase();
+    });
 
     if (existing) {
       setQuickRestockQty('1');

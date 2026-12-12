@@ -44,8 +44,40 @@ function playInventoryScanBeep() {
     gain.connect(ctx.destination);
     osc.start();
     osc.stop(ctx.currentTime + 0.12);
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 260);
   } catch {
     // Ignore audio restrictions
+  }
+}
+
+function safeStopAndClearScanner(scanner: Html5Qrcode | null): Promise<void> {
+  if (!scanner) return Promise.resolve();
+  try {
+    const state = typeof scanner.getState === 'function' ? scanner.getState() : 0;
+    // Html5QrcodeScannerState: NOT_STARTED = 1, SCANNING = 2, PAUSED = 3
+    const isRunningOrPaused = state === 2 || state === 3;
+    const stopTask = isRunningOrPaused
+      ? Promise.resolve()
+          .then(() => scanner.stop())
+          .catch(() => {})
+      : Promise.resolve();
+
+    return stopTask.finally(() => {
+      try {
+        scanner.clear();
+      } catch {
+        // Ignore DOM cleanup errors if modal already unmounted
+      }
+    });
+  } catch {
+    try {
+      scanner.clear();
+    } catch {
+      // Ignore cleanup errors
+    }
+    return Promise.resolve();
   }
 }
 
@@ -105,6 +137,9 @@ export function BarcodeQrScannerModal({
     if (!open) return;
 
     let cancelled = false;
+    let scanner: Html5Qrcode | null = null;
+    let stopPromise: Promise<void> | null = null;
+
     closingRef.current = false;
     setCameraState('starting');
     setErrorMsg('');
@@ -116,10 +151,25 @@ export function BarcodeQrScannerModal({
     setTransientHint('');
     lastReadRef.current = { code: '', at: 0 };
 
-    const scanner = new Html5Qrcode(regionId, {
-      formatsToSupport: SUPPORTED_FORMATS,
-      verbose: false,
-    });
+    const stopOnce = () => {
+      if (!stopPromise) {
+        stopPromise = safeStopAndClearScanner(scanner);
+      }
+      return stopPromise;
+    };
+
+    try {
+      scanner = new Html5Qrcode(regionId, {
+        formatsToSupport: SUPPORTED_FORMATS,
+        verbose: false,
+      });
+    } catch {
+      setCameraState('error');
+      setErrorMsg(
+        'No se pudo inicializar la cámara. Puedes usar tu lector USB/Bluetooth o escribir el código abajo.',
+      );
+      return;
+    }
 
     const handleSuccess = (decodedText: string) => {
       const cleaned = decodedText.trim();
@@ -139,19 +189,15 @@ export function BarcodeQrScannerModal({
 
       if (!continuous) {
         closingRef.current = true;
-        void scanner
-          .stop()
-          .catch(() => {})
-          .finally(() => {
-            try {
-              scanner.clear();
-            } catch {
-              // Ignore cleanup errors
-            }
+        void stopOnce().finally(() => {
+          if (!cancelled) {
             onDetectedRef.current(cleaned);
-          });
+          }
+        });
       } else {
-        window.setTimeout(() => setScanFlash(false), 240);
+        window.setTimeout(() => {
+          if (!cancelled) setScanFlash(false);
+        }, 240);
         onDetectedRef.current(cleaned);
       }
     };
@@ -166,15 +212,19 @@ export function BarcodeQrScannerModal({
     };
 
     async function bootScanner() {
+      if (!scanner || cancelled) return;
       try {
         await scanner.start({ facingMode: 'environment' }, scanConfig, handleSuccess, () => {});
-        if (!cancelled) {
-          setCameraState('active');
+        if (cancelled) {
+          void safeStopAndClearScanner(scanner);
+          return;
         }
+        setCameraState('active');
       } catch {
+        if (cancelled || !scanner) return;
         try {
           const cameras = await Html5Qrcode.getCameras();
-          if (cancelled) return;
+          if (cancelled || !scanner) return;
           if (!cameras || cameras.length === 0) {
             throw new Error('No se encontró cámara disponible.');
           }
@@ -182,9 +232,11 @@ export function BarcodeQrScannerModal({
             cameras.find((c) => /back|rear|trasera|environment/i.test(c.label)) ??
             cameras[cameras.length - 1];
           await scanner.start(backCamera.id, scanConfig, handleSuccess, () => {});
-          if (!cancelled) {
-            setCameraState('active');
+          if (cancelled) {
+            void safeStopAndClearScanner(scanner);
+            return;
           }
+          setCameraState('active');
         } catch {
           if (!cancelled) {
             setCameraState('error');
@@ -214,16 +266,7 @@ export function BarcodeQrScannerModal({
       window.clearTimeout(startTimer);
       window.removeEventListener('keydown', handleKeyDown);
       if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
-      void scanner
-        .stop()
-        .catch(() => {})
-        .finally(() => {
-          try {
-            scanner.clear();
-          } catch {
-            // Ignore cleanup errors
-          }
-        });
+      void stopOnce();
     };
   }, [open, regionId, continuous]);
 

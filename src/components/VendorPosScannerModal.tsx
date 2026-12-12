@@ -65,6 +65,34 @@ function formatPosMoney(amount: number): string {
   })}`;
 }
 
+function safeStopAndClearPosScanner(scanner: Html5Qrcode | null): Promise<void> {
+  if (!scanner) return Promise.resolve();
+  try {
+    const state = typeof scanner.getState === 'function' ? scanner.getState() : 0;
+    const isRunningOrPaused = state === 2 || state === 3;
+    const stopTask = isRunningOrPaused
+      ? Promise.resolve()
+          .then(() => scanner.stop())
+          .catch(() => {})
+      : Promise.resolve();
+
+    return stopTask.finally(() => {
+      try {
+        scanner.clear();
+      } catch {
+        // Ignore DOM cleanup errors
+      }
+    });
+  } catch {
+    try {
+      scanner.clear();
+    } catch {
+      // Ignore cleanup errors
+    }
+    return Promise.resolve();
+  }
+}
+
 export function VendorPosScannerModal({
   open,
   ticketItems,
@@ -133,6 +161,9 @@ export function VendorPosScannerModal({
     if (!open) return;
 
     let cancelled = false;
+    let scanner: Html5Qrcode | null = null;
+    let stopPromise: Promise<void> | null = null;
+
     setCameraState('starting');
     setErrorMsg('');
     setPaused(false);
@@ -143,10 +174,24 @@ export function VendorPosScannerModal({
     setLastScannedId(null);
     lastReadRef.current = { code: '', at: 0 };
 
-    const scanner = new Html5Qrcode(regionId, {
-      formatsToSupport: SUPPORTED_FORMATS,
-      verbose: false,
-    });
+    const stopOnce = () => {
+      if (!stopPromise) {
+        stopPromise = safeStopAndClearPosScanner(scanner);
+      }
+      return stopPromise;
+    };
+
+    try {
+      scanner = new Html5Qrcode(regionId, {
+        formatsToSupport: SUPPORTED_FORMATS,
+        verbose: false,
+      });
+    } catch {
+      setCameraState('error');
+      setErrorMsg('No se pudo inicializar la cámara. Usa el botón de teclado para ingresar códigos.');
+      setManualOpen(true);
+      return;
+    }
 
     const handleDetectedCode = (decodedText: string) => {
       const cleaned = decodedText.trim();
@@ -185,15 +230,19 @@ export function VendorPosScannerModal({
     };
 
     async function bootCamera() {
+      if (!scanner || cancelled) return;
       try {
         await scanner.start({ facingMode: 'environment' }, scanConfig, handleDetectedCode, () => {});
-        if (!cancelled) {
-          setCameraState('active');
+        if (cancelled) {
+          void safeStopAndClearPosScanner(scanner);
+          return;
         }
+        setCameraState('active');
       } catch {
+        if (cancelled || !scanner) return;
         try {
           const cameras = await Html5Qrcode.getCameras();
-          if (cancelled) return;
+          if (cancelled || !scanner) return;
           if (!cameras || cameras.length === 0) {
             throw new Error('No se encontró cámara disponible.');
           }
@@ -201,9 +250,11 @@ export function VendorPosScannerModal({
             cameras.find((c) => /back|rear|trasera|environment/i.test(c.label)) ??
             cameras[cameras.length - 1];
           await scanner.start(rearCamera.id, scanConfig, handleDetectedCode, () => {});
-          if (!cancelled) {
-            setCameraState('active');
+          if (cancelled) {
+            void safeStopAndClearPosScanner(scanner);
+            return;
           }
+          setCameraState('active');
         } catch {
           if (!cancelled) {
             setCameraState('error');
@@ -233,16 +284,7 @@ export function VendorPosScannerModal({
       window.removeEventListener('keydown', handleKeyDown);
       if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
       if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
-      void scanner
-        .stop()
-        .catch(() => {})
-        .finally(() => {
-          try {
-            scanner.clear();
-          } catch {
-            // Ignore cleanup errors
-          }
-        });
+      void stopOnce();
     };
   }, [open, regionId]);
 

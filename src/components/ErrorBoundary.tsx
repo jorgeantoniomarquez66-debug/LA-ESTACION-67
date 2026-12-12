@@ -16,10 +16,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     this.state = { hasError: false, errorMessage: '' };
   }
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    const message =
+      error instanceof Error
+        ? error.message
+        : typeof error === 'string'
+          ? error
+          : 'Ocurrió un error inesperado.';
     return {
       hasError: true,
-      errorMessage: error.message || 'Ocurrió un error inesperado.',
+      errorMessage: message || 'Ocurrió un error inesperado.',
     };
   }
 
